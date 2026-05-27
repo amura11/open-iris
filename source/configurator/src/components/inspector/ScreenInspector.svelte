@@ -5,15 +5,17 @@
     import ScreenButtonInspector from './ScreenButtonInspector.svelte';
 
     interface Props {
-        selectedButton: ScreenButton | null;
-        onSelect:       (button: ScreenButton) => void;
+        selectedButton:  ScreenButton | null;
+        onSelect:        (button: ScreenButton) => void;
+        onSaveComplete:  () => void;
+        onCancel:        () => void;
     }
 
-    let { selectedButton, onSelect }: Props = $props();
+    let { selectedButton, onSelect, onSaveComplete, onCancel }: Props = $props();
 </script>
 
 {#if selectedButton !== null}
-    <ScreenButtonInspector button={selectedButton} />
+    <ScreenButtonInspector button={selectedButton} {onSaveComplete} {onCancel} />
 {:else}
     <ScreenButtonList state={configuratorStore.selectedState} onSelect={onSelect} />
 {/if}

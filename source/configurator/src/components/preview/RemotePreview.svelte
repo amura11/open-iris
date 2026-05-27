@@ -144,8 +144,6 @@
                 return;
             }
         }
-
-        uiStore.clearSelection();
     }
 
     // ── Scroll element into view ─────────────────────────────────────────────
@@ -391,7 +389,7 @@
         <button class="btn hud-fit" onclick={resetView}>Fit</button>
     </nav>
 
-    <p class="hint" aria-hidden="true">Ctrl+Scroll to zoom · Scroll to pan · Click to focus</p>
+    <p class="hint" aria-hidden="true">Ctrl+Scroll to zoom · Scroll to pan</p>
 
     {#if tooltipVisible}
         <div class="btn-tooltip" style="left: {tooltipX}px; top: {tooltipY}px">

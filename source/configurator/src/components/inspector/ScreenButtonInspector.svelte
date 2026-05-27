@@ -1,73 +1,77 @@
 <script lang="ts">
-    import type { ScreenButton, SequenceStep } from '@model/configurator-types.ts';
+    import { untrack } from 'svelte';
+    import type { ScreenButton, PendingButtonAssignment } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
-    import ButtonActionPanel from './ButtonActionPanel.svelte';
+    import ButtonAssignmentEditor from './ButtonAssignmentEditor.svelte';
 
     interface Props {
-        button: ScreenButton;
+        button:          ScreenButton;
+        onSaveComplete:  () => void;
+        onCancel:        () => void;
     }
 
-    let { button }: Props = $props();
+    let { button, onSaveComplete, onCancel }: Props = $props();
 
     // svelte-ignore state_referenced_locally — intentional snapshot; $effect below re-syncs on button change
     let pendingLabel = $state(button.label);
+    let editorKey    = $state(0);
+
+    let committedAssignment = $derived(button.assignment ?? null);
+
+    // svelte-ignore state_referenced_locally
+    let previousButtonId = button.id;
 
     $effect(() => {
-        pendingLabel = button.label;
+        const currentButtonId = button.id;
+
+        if (currentButtonId === previousButtonId) {
+            return;
+        }
+
+        previousButtonId = currentButtonId;
+        pendingLabel     = untrack(() => button.label);
+        editorKey        = 0;
     });
 
-    let currentAssignment = $derived(button.assignment ?? null);
+    function handleSave(pendingAssignment: PendingButtonAssignment | null) {
+        const trimmedLabel = pendingLabel.trim();
+        const labelToSave  = trimmedLabel || button.label;
 
-    function saveLabel() {
-        const trimmed = pendingLabel.trim();
-        if (!trimmed || trimmed === button.label) return;
-        const activeState = configuratorStore.selectedState;
-        configuratorStore.updateState({
-            ...activeState,
-            screenButtons: activeState.screenButtons.map(b =>
-                b.id === button.id ? { ...b, label: trimmed } : b
-            ),
-        });
-    }
-
-    function handleLabelKeydown(event: KeyboardEvent) {
-        if (event.key === 'Enter') (event.target as HTMLElement).blur();
-        if (event.key === 'Escape') {
-            pendingLabel = button.label;
-            (event.target as HTMLElement).blur();
+        if (pendingAssignment !== null) {
+            if (pendingAssignment.kind === 'single_action') {
+                configuratorStore.assignScreenButtonAction(button.id, pendingAssignment.step);
+            } else if (pendingAssignment.kind === 'anonymous_sequence') {
+                configuratorStore.assignScreenButtonAnonymousSequence(button.id, pendingAssignment.steps, pendingAssignment.name, pendingAssignment.delayMs);
+            } else if (pendingAssignment.kind === 'named_sequence') {
+                configuratorStore.assignScreenButtonNamedSequence(button.id, pendingAssignment.sequenceId);
+            }
         }
-    }
 
-    function assignSingleAction(step: SequenceStep) {
-        configuratorStore.assignScreenButtonAction(button.id, step);
-    }
+        if (labelToSave !== button.label) {
+            const activeState = configuratorStore.selectedState;
+            configuratorStore.updateState({
+                ...activeState,
+                screenButtons: activeState.screenButtons.map(b =>
+                    b.id === button.id ? { ...b, label: labelToSave } : b
+                ),
+            });
+        }
 
-    function assignSequence(steps: SequenceStep[], name: string | undefined, delayMs: number) {
-        configuratorStore.assignScreenButtonAnonymousSequence(button.id, steps, name, delayMs);
-    }
-
-    function assignNamedSequence(sequenceId: number) {
-        configuratorStore.assignScreenButtonNamedSequence(button.id, sequenceId);
+        onSaveComplete();
     }
 </script>
 
-<div class="flex flex-col gap-4 flex-1 min-h-0">
+{#snippet labelInput()}
     <div class="flex flex-col gap-1">
         <label class="text-xs text-surface-500-400 uppercase tracking-wider">Label</label>
-        <input
-            class="input"
-            bind:value={pendingLabel}
-            onblur={saveLabel}
-            onkeydown={handleLabelKeydown}
-        />
+        <input class="input" bind:value={pendingLabel} />
     </div>
+{/snippet}
 
-    {#key button.id}
-        <ButtonActionPanel
-            {currentAssignment}
-            onAssignSingle={assignSingleAction}
-            onAssignSequence={assignSequence}
-            onAssignNamed={assignNamedSequence}
-        />
-    {/key}
-</div>
+<ButtonAssignmentEditor
+    currentAssignment={committedAssignment}
+    resetKey={`${button.id}-${editorKey}`}
+    header={labelInput}
+    onSave={handleSave}
+    onCancel={onCancel}
+/>

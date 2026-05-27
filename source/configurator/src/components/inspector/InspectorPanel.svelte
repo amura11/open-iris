@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { ChevronLeftIcon } from '@lucide/svelte';
     import type { ScreenButton } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
     import { uiStore } from '@stores/ui-store.svelte.ts';
@@ -17,11 +16,6 @@
 
     let buttonLabel = $derived(activeButton?.friendlyName ?? activeButton?.buttonCode ?? null);
 
-    let canClear = $derived(
-        selection?.type === 'button' &&
-        configuratorStore.selectedState.physicalButtons.some(b => b.buttonCode === selection.buttonCode)
-    );
-
     // ── Screen button detail navigation ──────────────────────────────────────
 
     let selectedScreenButtonId = $state<number | null>(null);
@@ -38,6 +32,15 @@
         }
     });
 
+    // ── Physical button edit mode ─────────────────────────────────────────────
+
+    let isPhysicalButtonEditing = $state(false);
+
+    $effect(() => {
+        activeButton; // reset when the selected physical button changes
+        isPhysicalButtonEditing = false;
+    });
+
     // ── Header ────────────────────────────────────────────────────────────────
 
     let headerTitle = $derived(
@@ -46,12 +49,6 @@
         selection?.type === 'screen' ? 'Screen' :
         'Properties'
     );
-
-    function handleClear() {
-        if (activeButton) {
-            configuratorStore.removePhysicalButtonAssignment(activeButton.buttonCode);
-        }
-    }
 
     function handleSelectScreenButton(button: ScreenButton) {
         selectedScreenButtonId = button.id;
@@ -63,13 +60,6 @@
     style="width: {width}px"
 >
     <div class="flex items-center px-4 py-2 border-b border-surface-200-800 shrink-0 min-h-10 gap-2">
-        {#if selectedScreenButton}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <button class="btn-icon hover:preset-tonal shrink-0" title="Back to screen buttons" onclick={() => { selectedScreenButtonId = null; }}>
-                <ChevronLeftIcon class="size-4" />
-            </button>
-        {/if}
         <span class="text-sm font-semibold flex-1 min-w-0 truncate">{headerTitle}</span>
         {#if buttonLabel && !selectedScreenButton}
             <span class="badge preset-tonal rounded-full truncate">{buttonLabel}</span>
@@ -82,27 +72,30 @@
                 <ScreenInspector
                     selectedButton={selectedScreenButton}
                     onSelect={handleSelectScreenButton}
+                    onSaveComplete={() => { selectedScreenButtonId = null; }}
+                    onCancel={() => { selectedScreenButtonId = null; }}
                 />
             {:else if selection?.type === 'button' && activeButton}
-                <PhysicalButtonInspector button={activeButton} />
+                <PhysicalButtonInspector
+                    button={activeButton}
+                    onEnterEdit={() => { isPhysicalButtonEditing = true; }}
+                    onExitEdit={() => { isPhysicalButtonEditing = false; }}
+                />
             {:else}
                 <p class="text-sm text-surface-500-400 text-center mt-8">Select a button or the screen to view its properties.</p>
             {/if}
         </div>
     </div>
 
-    <div class="p-3 border-t border-surface-200-800 shrink-0 flex gap-2">
-        {#if canClear}
+    {#if selectedScreenButton === null && !isPhysicalButtonEditing}
+        <div class="p-3 border-t border-surface-200-800 shrink-0 flex">
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <button class="btn btn-sm hover:preset-tonal" onclick={handleClear}>Clear</button>
-        {/if}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <button
-            class="btn btn-sm preset-filled-primary-500 flex-1"
-            disabled={!selection}
-            onclick={() => uiStore.clearSelection()}
-        >Done</button>
-    </div>
+            <button
+                class="btn btn-sm preset-filled-primary-500 flex-1"
+                disabled={!selection}
+                onclick={() => uiStore.clearSelection()}
+            >Done</button>
+        </div>
+    {/if}
 </aside>

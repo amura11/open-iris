@@ -1,7 +1,10 @@
 <script lang="ts">
+    import { dndzone } from 'svelte-dnd-action';
+    import type { DndEvent } from 'svelte-dnd-action';
     import type { State, ScreenButton } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
-    import ScreenButtonRow from './ScreenButtonRow.svelte';
+    import { resolveAssignmentDisplay } from '@utils/assignment-display.ts';
+    import ButtonCard from './ButtonCard.svelte';
 
     interface Props {
         state:    State;
@@ -11,9 +14,24 @@
     // Destructured as `stateData` to avoid naming conflict with the $state rune
     let { state: stateData, onSelect }: Props = $props();
 
+    let orderedButtons = $state([...stateData.screenButtons]);
+
+    $effect(() => {
+        orderedButtons = [...stateData.screenButtons];
+    });
+
     let nextButtonId = $derived(
         stateData.screenButtons.reduce((max, btn) => Math.max(max, btn.id), 0) + 1
     );
+
+    function handleDndConsider(event: CustomEvent<DndEvent<ScreenButton>>) {
+        orderedButtons = event.detail.items;
+    }
+
+    function handleDndFinalize(event: CustomEvent<DndEvent<ScreenButton>>) {
+        orderedButtons = event.detail.items;
+        configuratorStore.updateState({ ...stateData, screenButtons: orderedButtons });
+    }
 
     function addButton() {
         const newButton: ScreenButton = { id: nextButtonId, label: 'New Button', assignment: null };
@@ -33,14 +51,31 @@
     {#if stateData.screenButtons.length === 0}
         <p class="text-sm text-surface-500-400 text-center m-0 py-4">No buttons yet. Add one below.</p>
     {:else}
-        {#each stateData.screenButtons as btn (btn.id)}
-            <ScreenButtonRow
-                button={btn}
-                onSelect={() => onSelect(btn)}
-                onClear={() => configuratorStore.removeScreenButtonAssignment(btn.id)}
-                onDelete={() => removeButton(btn)}
-            />
-        {/each}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+            use:dndzone={{ items: orderedButtons, flipDurationMs: 200 }}
+            onconsider={handleDndConsider}
+            onfinalize={handleDndFinalize}
+            class="flex flex-col gap-2"
+        >
+            {#each orderedButtons as btn (btn.id)}
+                {@const display  = resolveAssignmentDisplay(btn.assignment, configuratorStore.sequences, configuratorStore.devices, configuratorStore.states)}
+                {@const stepWord = display.steps.length === 1 ? 'step' : 'steps'}
+                {@const subtitle = display.kind === 'named_sequence'
+                    ? `${display.title} · ${display.steps.length} ${stepWord}`
+                    : display.title}
+                <ButtonCard
+                    title={btn.label}
+                    {subtitle}
+                    kind={display.kind}
+                    steps={display.steps}
+                    showDragHandle={true}
+                    onEdit={() => onSelect(btn)}
+                    onClear={btn.assignment ? () => configuratorStore.removeScreenButtonAssignment(btn.id) : undefined}
+                    onDelete={() => removeButton(btn)}
+                />
+            {/each}
+        </div>
     {/if}
 
     <hr class="hr" />

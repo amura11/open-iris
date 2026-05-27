@@ -86,6 +86,30 @@ export interface State {
 
 export type ActionPickerSelection = SequenceStep;
 
+// ── Pending button assignment (draft before Save) ─────────────────────────────
+
+export interface PendingButtonSingleAction {
+    kind:  'single_action';
+    step:  SequenceStep;
+}
+
+export interface PendingButtonAnonymousSequence {
+    kind:    'anonymous_sequence';
+    steps:   SequenceStep[];
+    name:    string | undefined;
+    delayMs: number;
+}
+
+export interface PendingButtonNamedSequence {
+    kind:       'named_sequence';
+    sequenceId: SequenceId;
+}
+
+export type PendingButtonAssignment =
+    | PendingButtonSingleAction
+    | PendingButtonAnonymousSequence
+    | PendingButtonNamedSequence;
+
 // ── Dialog / editor types ─────────────────────────────────────────────────────
 
 export interface SequenceEditorConfirmation {
