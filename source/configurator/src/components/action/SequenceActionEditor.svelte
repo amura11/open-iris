@@ -183,7 +183,7 @@
     <!-- Section 1: Settings -->
     <div class="seq-section shrink-0">
         <div class="section-header flex items-center justify-between px-2 py-1">
-            <span class="uppercase tracking-wide text-xs text-surface-500-400 font-semibold">Sequence settings</span>
+            <span class="text-xs font-semibold text-primary-600-400">Sequence settings</span>
             {#if isReusable}
                 <span class="badge preset-filled-success-500 rounded-full">Reusable</span>
             {:else if isNamed}
@@ -222,7 +222,7 @@
     <div class="seq-section flex-1 min-h-0 flex flex-col">
         <div class="section-header shrink-0 flex flex-col gap-2 px-2 py-2">
             <div class="flex items-center justify-between">
-                <span class="uppercase tracking-wide text-xs text-surface-500-400 font-semibold">Actions</span>
+                <span class="text-xs font-semibold text-primary-600-400">Actions</span>
                 <span class="text-xs text-surface-500-400">{stepLabel}</span>
             </div>
             <ActionCombobox onSelect={handleAddStep} />
@@ -309,7 +309,6 @@
     }
 
     .section-header {
-        background: light-dark(var(--color-surface-100), var(--color-surface-800));
         border-bottom: 1px solid light-dark(var(--color-surface-200), var(--color-surface-700));
     }
 

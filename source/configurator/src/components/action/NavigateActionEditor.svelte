@@ -13,8 +13,11 @@
     let selectedStateId = $state('');
 
     function handleConfirm() {
-        const id = Number(selectedStateId);
-        if (id) onConfirm(id);
+        if (!selectedStateId) {
+            return;
+        }
+
+        onConfirm(Number(selectedStateId));
     }
 </script>
 

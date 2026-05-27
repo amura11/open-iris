@@ -60,7 +60,7 @@
     style="width: {width}px"
 >
     <div class="flex items-center px-4 py-2 border-b border-surface-200-800 shrink-0 min-h-10 gap-2">
-        <span class="text-sm font-semibold flex-1 min-w-0 truncate">{headerTitle}</span>
+        <span class="text-sm font-semibold text-primary-700-300 flex-1 min-w-0 truncate">{headerTitle}</span>
         {#if buttonLabel && !selectedScreenButton}
             <span class="badge preset-tonal rounded-full truncate">{buttonLabel}</span>
         {/if}
