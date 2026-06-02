@@ -1,49 +1,24 @@
 <script lang="ts">
     import { ZapIcon, ListIcon, BookmarkIcon, CircleDashedIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, XIcon, Trash2Icon, GripVerticalIcon } from '@lucide/svelte';
-    import type { SequenceStep } from '@model/configurator-types.ts';
-    import { configuratorStore } from '@stores/configurator-store.svelte.ts';
-    import type { AssignmentKind } from '@utils/assignment-display.ts';
+    import type { SequenceStep, State } from '@model/configurator-types.ts';
+    import { type AssignmentKind, resolveStepLabel, resolveStepDeviceName } from '@utils/assignment-display.ts';
 
     interface Props {
-        title:          string;
-        subtitle:       string | null;
-        kind:           AssignmentKind;
-        steps?:         SequenceStep[];
+        title:           string;
+        subtitle:        string | null;
+        kind:            AssignmentKind;
+        states:          State[];
+        steps?:          SequenceStep[];
         showDragHandle?: boolean;
-        onEdit:         () => void;
-        onClear?:       () => void;
-        onDelete?:      () => void;
+        onEdit:          () => void;
+        onClear?:        () => void;
+        onDelete?:       () => void;
     }
 
-    let { title, subtitle, kind, steps = [], showDragHandle = false, onEdit, onClear, onDelete }: Props = $props();
+    let { title, subtitle, kind, states, steps = [], showDragHandle = false, onEdit, onClear, onDelete }: Props = $props();
 
     let showClearConfirm = $state(false);
     let stepsExpanded    = $state(false);
-
-    function resolveStepLabel(step: SequenceStep): string {
-        if (step.kind === 'device') {
-            return step.deviceFunction.name;
-        }
-
-        if (step.kind === 'navigate') {
-            const state = configuratorStore.states.find(s => s.id === step.targetStateId);
-            return `Navigate → ${state?.name ?? 'Unknown'}`;
-        }
-
-        if (step.kind === 'pause') {
-            return `Pause ${step.durationMs}ms`;
-        }
-
-        return 'Power off active';
-    }
-
-    function resolveStepDeviceName(step: SequenceStep): string {
-        if (step.kind === 'device') {
-            return step.device.name;
-        }
-
-        return 'System';
-    }
 
     function handleConfirmClear() {
         showClearConfirm = false;
@@ -95,7 +70,7 @@
             {#each steps as step, index}
                 <div class="step-row flex items-center gap-2 px-2 py-1">
                     <span class="text-xs text-surface-500-400 tabular-nums w-4 text-right shrink-0">{index + 1}</span>
-                    <span class="text-xs flex-1 min-w-0 truncate">{resolveStepLabel(step)}</span>
+                    <span class="text-xs flex-1 min-w-0 truncate">{resolveStepLabel(step, states)}</span>
                     <span class="text-xs text-surface-500-400 shrink-0">{resolveStepDeviceName(step)}</span>
                 </div>
             {/each}

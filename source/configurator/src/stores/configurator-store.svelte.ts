@@ -9,6 +9,7 @@ import { DeviceService } from '@services/device-service.ts';
 import { ImportExportService } from '@services/import-export-service.ts';
 import { FakeCatalogProvider } from '@catalog/fake-catalog-provider.ts';
 import { stepToAssignment, withPhysicalButton, buildWireConfig, parseWireConfig } from '@utils/wire-config-utils.ts';
+import { SYSTEM_DEVICE_ID, SYSTEM_FN_NAVIGATE } from '@model/serialization.ts';
 
 const DEFAULT_ROOT_STATE: State = {
     id:              0,
@@ -22,7 +23,7 @@ const DEFAULT_ROOT_STATE: State = {
     activeDevices:   [],
 };
 
-const DEFAULT_ID_COUNTERS: WireIdCounters = { device: 0, function: 0, sequence: 0, state: 1, dataBlock: 0 };
+const DEFAULT_ID_COUNTERS: WireIdCounters = { device: 0, function: 0, sequence: 0, state: 1, dataBlock: 0, screenButton: 1 };
 
 // ── Store ─────────────────────────────────────────────────────────────────────
 
@@ -35,8 +36,8 @@ export class ConfiguratorStore {
     layout          = $state<RemoteLayout | null>(null);
     loadError       = $state<string | null>(null);
 
-    readonly deviceService       = new DeviceService([new FakeCatalogProvider()]);
-    readonly importExportService = new ImportExportService();
+    private readonly deviceService       = new DeviceService([new FakeCatalogProvider()]);
+    private readonly importExportService = new ImportExportService();
 
     private idCounters = $state<WireIdCounters>({ ...DEFAULT_ID_COUNTERS });
 
@@ -47,7 +48,7 @@ export class ConfiguratorStore {
     // ── ID allocation ──────────────────────────────────────────────────────────
 
     private allocateId(idType: keyof WireIdCounters): number {
-        const id = this.idCounters[idType];
+        const id = this.idCounters[idType] ?? 0;
         this.idCounters = { ...this.idCounters, [idType]: id + 1 };
         return id;
     }
@@ -86,7 +87,50 @@ export class ConfiguratorStore {
     }
 
     deleteState(stateId: StateId): void {
-        this.states = this.states.filter(s => s.id !== stateId);
+        const emptySequenceIds = this.pruneSequenceSteps(
+            step => step.kind === 'navigate' && step.targetStateId === stateId
+        );
+
+        this.states = this.states
+            .filter(state => state.id !== stateId)
+            .map(state => ({
+                ...state,
+                onActivate:      emptySequenceIds.has(state.onActivate ?? -1) ? null : state.onActivate,
+                onDeactivate:    emptySequenceIds.has(state.onDeactivate ?? -1) ? null : state.onDeactivate,
+                physicalButtons: state.physicalButtons.filter(button => {
+                    if (button.assignment.kind === 'action' &&
+                        button.assignment.deviceId === SYSTEM_DEVICE_ID &&
+                        button.assignment.functionId === SYSTEM_FN_NAVIGATE &&
+                        button.assignment.data === stateId) {
+                        return false;
+                    }
+
+                    if (button.assignment.kind === 'sequence' && emptySequenceIds.has(button.assignment.sequenceId)) {
+                        return false;
+                    }
+
+                    return true;
+                }),
+                screenButtons: state.screenButtons.map(button => {
+                    if (button.assignment === null) {
+                        return button;
+                    }
+
+                    if (button.assignment.kind === 'action' &&
+                        button.assignment.deviceId === SYSTEM_DEVICE_ID &&
+                        button.assignment.functionId === SYSTEM_FN_NAVIGATE &&
+                        button.assignment.data === stateId) {
+                        return { ...button, assignment: null };
+                    }
+
+                    if (button.assignment.kind === 'sequence' && emptySequenceIds.has(button.assignment.sequenceId)) {
+                        return { ...button, assignment: null };
+                    }
+
+                    return button;
+                }),
+            }));
+
         this.selectedStateId = this.rootStateId;
     }
 
@@ -140,6 +184,42 @@ export class ConfiguratorStore {
     }
 
     removeDevice(deviceId: DeviceId): void {
+        const emptySequenceIds = this.pruneSequenceSteps(
+            step => step.kind === 'device' && step.device.id === deviceId
+        );
+
+        this.states = this.states.map(state => ({
+            ...state,
+            onActivate:      emptySequenceIds.has(state.onActivate ?? -1) ? null : state.onActivate,
+            onDeactivate:    emptySequenceIds.has(state.onDeactivate ?? -1) ? null : state.onDeactivate,
+            physicalButtons: state.physicalButtons.filter(button => {
+                if (button.assignment.kind === 'action' && button.assignment.deviceId === deviceId) {
+                    return false;
+                }
+
+                if (button.assignment.kind === 'sequence' && emptySequenceIds.has(button.assignment.sequenceId)) {
+                    return false;
+                }
+
+                return true;
+            }),
+            screenButtons: state.screenButtons.map(button => {
+                if (button.assignment === null) {
+                    return button;
+                }
+
+                if (button.assignment.kind === 'action' && button.assignment.deviceId === deviceId) {
+                    return { ...button, assignment: null };
+                }
+
+                if (button.assignment.kind === 'sequence' && emptySequenceIds.has(button.assignment.sequenceId)) {
+                    return { ...button, assignment: null };
+                }
+
+                return button;
+            }),
+        }));
+
         this.devices = this.devices.filter(d => d.id !== deviceId);
     }
 
@@ -196,6 +276,20 @@ export class ConfiguratorStore {
         if (previousAssignment?.kind === 'sequence') {
             this.deleteAnonymousSequence(previousAssignment.sequenceId);
         }
+    }
+
+    // ── Screen button CRUD ────────────────────────────────────────────────────
+
+    addScreenButton(stateId: StateId, label: string): void {
+        const state = this.states.find(s => s.id === stateId);
+
+        if (!state) {
+            return;
+        }
+
+        const id        = this.allocateId('screenButton');
+        const newButton = { id, label, assignment: null };
+        this.updateState({ ...state, screenButtons: [...state.screenButtons, newButton] });
     }
 
     // ── Screen button assignment ───────────────────────────────────────────────
@@ -259,6 +353,42 @@ export class ConfiguratorStore {
         this.rootStateId     = parsed.rootStateId;
         this.selectedStateId = parsed.rootStateId;
         this.idCounters      = parsed.idCounters;
+    }
+
+    // ── Service wrappers ──────────────────────────────────────────────────────
+
+    async serializeConfig(): Promise<Uint8Array> {
+        return this.importExportService.serialize(this.toWireConfig());
+    }
+
+    async deserializeAndLoad(bytes: Uint8Array): Promise<void> {
+        this.loadFromWireConfig(await this.importExportService.deserialize(bytes));
+    }
+
+    async searchDeviceCatalog(query: string): Promise<DeviceTemplate[]> {
+        return this.deviceService.search(query);
+    }
+
+    // ── Private helpers ───────────────────────────────────────────────────────
+
+    // Removes steps matching the predicate from all sequences.
+    // Deletes sequences that become empty and returns their IDs.
+    private pruneSequenceSteps(shouldRemove: (step: SequenceStep) => boolean): Set<SequenceId> {
+        const emptySequenceIds = new Set<SequenceId>();
+
+        this.sequences = this.sequences.map(sequence => ({
+            ...sequence,
+            steps: sequence.steps.filter(step => !shouldRemove(step)),
+        })).filter(sequence => {
+            if (sequence.steps.length === 0) {
+                emptySequenceIds.add(sequence.id);
+                return false;
+            }
+
+            return true;
+        });
+
+        return emptySequenceIds;
     }
 }
 

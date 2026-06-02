@@ -402,6 +402,162 @@ describe('ConfiguratorStore — screen button assignment', () => {
     });
 });
 
+// ── ConfiguratorStore — removeDevice cascade ─────────────────────────────────
+
+describe('ConfiguratorStore — removeDevice cascade', () => {
+    let store: ConfiguratorStore;
+    const template = makeDeviceTemplate('TV', 'Sony');
+
+    beforeEach(() => {
+        store = new ConfiguratorStore();
+        store.addDevice(template);
+    });
+
+    function deviceStep(): SequenceStep {
+        const device         = store.devices[0];
+        const deviceFunction = device.functions[0];
+        return { kind: 'device', device, deviceFunction };
+    }
+
+    it('clears physical button action assignment pointing to the removed device', () => {
+        store.assignPhysicalButtonAction(ButtonCode.VOL_UP, deviceStep());
+        store.removeDevice(store.devices[0].id);
+
+        expect(store.selectedState.physicalButtons.find(b => b.buttonCode === ButtonCode.VOL_UP)).toBeUndefined();
+    });
+
+    it('removes a sequence that becomes empty after removing the device, and clears the button assignment', () => {
+        store.assignPhysicalButtonAnonymousSequence(ButtonCode.VOL_UP, [deviceStep()], undefined, 200);
+        const sequenceId = (store.selectedState.physicalButtons[0].assignment as { kind: 'sequence'; sequenceId: number }).sequenceId;
+
+        store.removeDevice(store.devices[0].id);
+
+        expect(store.sequences.find(s => s.id === sequenceId)).toBeUndefined();
+        expect(store.selectedState.physicalButtons.find(b => b.buttonCode === ButtonCode.VOL_UP)).toBeUndefined();
+    });
+
+    it('preserves a sequence that still has non-device steps after removal', () => {
+        const navigateStep: SequenceStep = { kind: 'navigate', targetStateId: 0 };
+        store.assignPhysicalButtonAnonymousSequence(ButtonCode.VOL_UP, [deviceStep(), navigateStep], undefined, 200);
+        const sequenceId = (store.selectedState.physicalButtons[0].assignment as { kind: 'sequence'; sequenceId: number }).sequenceId;
+
+        store.removeDevice(store.devices[0].id);
+
+        const remaining = store.sequences.find(s => s.id === sequenceId);
+        expect(remaining).toBeDefined();
+        expect(remaining?.steps).toHaveLength(1);
+        expect(remaining?.steps[0].kind).toBe('navigate');
+    });
+
+    it('clears screen button action assignment pointing to the removed device', () => {
+        store.updateState({ ...store.selectedState, screenButtons: [{ id: 1, label: 'Test', assignment: null }] });
+        store.assignScreenButtonAction(1, deviceStep());
+        store.removeDevice(store.devices[0].id);
+
+        expect(store.selectedState.screenButtons[0].assignment).toBeNull();
+    });
+
+    it('nulls onActivate when the referenced sequence becomes empty after device removal', () => {
+        const sequenceId = store.addSequence([deviceStep()]);
+        store.updateState({ ...store.selectedState, onActivate: sequenceId });
+
+        store.removeDevice(store.devices[0].id);
+
+        expect(store.selectedState.onActivate).toBeNull();
+    });
+
+    it('nulls onDeactivate when the referenced sequence becomes empty after device removal', () => {
+        const sequenceId = store.addSequence([deviceStep()]);
+        store.updateState({ ...store.selectedState, onDeactivate: sequenceId });
+
+        store.removeDevice(store.devices[0].id);
+
+        expect(store.selectedState.onDeactivate).toBeNull();
+    });
+});
+
+// ── ConfiguratorStore — deleteState cascade ───────────────────────────────────
+
+describe('ConfiguratorStore — deleteState cascade', () => {
+    let store: ConfiguratorStore;
+    let targetStateId: number;
+
+    beforeEach(() => {
+        store         = new ConfiguratorStore();
+        targetStateId = store.addState(makeStateDraft('Target'));
+    });
+
+    it('removes sequences that only contained navigate steps to the deleted state', () => {
+        const navigateStep: SequenceStep = { kind: 'navigate', targetStateId };
+        store.assignPhysicalButtonAnonymousSequence(ButtonCode.VOL_UP, [navigateStep], undefined, 200);
+        const sequenceId = (store.selectedState.physicalButtons[0].assignment as { kind: 'sequence'; sequenceId: number }).sequenceId;
+
+        store.deleteState(targetStateId);
+
+        expect(store.sequences.find(s => s.id === sequenceId)).toBeUndefined();
+    });
+
+    it('clears physical button assignment pointing directly to the deleted state', () => {
+        const navigateStep: SequenceStep = { kind: 'navigate', targetStateId };
+        store.assignPhysicalButtonAction(ButtonCode.VOL_UP, navigateStep);
+
+        store.deleteState(targetStateId);
+
+        expect(store.selectedState.physicalButtons.find(b => b.buttonCode === ButtonCode.VOL_UP)).toBeUndefined();
+    });
+
+    it('clears physical button assignment pointing to a sequence that became empty', () => {
+        const navigateStep: SequenceStep = { kind: 'navigate', targetStateId };
+        store.assignPhysicalButtonAnonymousSequence(ButtonCode.VOL_UP, [navigateStep], undefined, 200);
+
+        store.deleteState(targetStateId);
+
+        expect(store.selectedState.physicalButtons.find(b => b.buttonCode === ButtonCode.VOL_UP)).toBeUndefined();
+    });
+
+    it('clears screen button action assignment pointing to the deleted state', () => {
+        store.updateState({ ...store.selectedState, screenButtons: [{ id: 1, label: 'Go', assignment: null }] });
+        store.assignScreenButtonAction(1, { kind: 'navigate', targetStateId });
+
+        store.deleteState(targetStateId);
+
+        expect(store.selectedState.screenButtons[0].assignment).toBeNull();
+    });
+
+    it('clears screen button assignment pointing to a sequence that became empty', () => {
+        const navigateStep: SequenceStep = { kind: 'navigate', targetStateId };
+        store.updateState({ ...store.selectedState, screenButtons: [{ id: 1, label: 'Go', assignment: null }] });
+        store.assignScreenButtonAnonymousSequence(1, [navigateStep], undefined, 200);
+
+        store.deleteState(targetStateId);
+
+        expect(store.selectedState.screenButtons[0].assignment).toBeNull();
+    });
+
+    it('nulls onActivate when the referenced sequence becomes empty after state deletion', () => {
+        const sequenceId = store.addSequence([{ kind: 'navigate', targetStateId }]);
+        store.updateState({ ...store.selectedState, onActivate: sequenceId });
+
+        store.deleteState(targetStateId);
+
+        expect(store.selectedState.onActivate).toBeNull();
+    });
+
+    it('preserves a sequence that still has non-navigate steps after state deletion', () => {
+        const navigateStep: SequenceStep    = { kind: 'navigate', targetStateId };
+        const pauseStep: SequenceStep       = { kind: 'pause', durationMs: 100 };
+        const sequenceId = store.addSequence([navigateStep, pauseStep]);
+        store.updateState({ ...store.selectedState, physicalButtons: [{ buttonCode: ButtonCode.HOME, assignment: { kind: 'sequence', sequenceId } }] });
+
+        store.deleteState(targetStateId);
+
+        const remaining = store.sequences.find(s => s.id === sequenceId);
+        expect(remaining).toBeDefined();
+        expect(remaining?.steps).toHaveLength(1);
+        expect(remaining?.steps[0].kind).toBe('pause');
+    });
+});
+
 // ── ConfiguratorStore — wire round-trip ──────────────────────────────────────
 
 describe('ConfiguratorStore — toWireConfig / loadFromWireConfig round-trip', () => {

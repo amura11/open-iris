@@ -25,7 +25,8 @@ export type SequenceStep =
     | { kind: 'device';          device: Device; deviceFunction: DeviceFunction }
     | { kind: 'navigate';        targetStateId: number }
     | { kind: 'pause';           durationMs: number }
-    | { kind: 'power_off_active' };
+    | { kind: 'power_off_active' }
+    | { kind: 'unknown';         deviceId: number; functionId: number };
 
 export interface DeviceFunction {
     id:        FunctionId;

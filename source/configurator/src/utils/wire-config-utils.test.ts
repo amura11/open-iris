@@ -37,7 +37,7 @@ const ROOT_STATE: State = {
     activeDevices:   [],
 };
 
-const DEFAULT_COUNTERS: WireIdCounters = { device: 1, function: 1, sequence: 0, state: 1, dataBlock: 0 };
+const DEFAULT_COUNTERS: WireIdCounters = { device: 1, function: 1, sequence: 0, state: 1, dataBlock: 0, screenButton: 1 };
 
 // ── wireActionToStep ──────────────────────────────────────────────────────────
 
@@ -67,16 +67,16 @@ describe('wireActionToStep', () => {
         expect(steps[0]).toMatchObject({ kind: 'device', device: TV_DEVICE, deviceFunction: TV_FUNCTION });
     });
 
-    it('returns an empty array when the device is not found', () => {
+    it('returns an unknown step when the device is not found', () => {
         const steps = wireActionToStep({ deviceId: 99, functionId: 10, data: IRIS_NO_ID }, [TV_DEVICE]);
 
-        expect(steps).toEqual([]);
+        expect(steps).toEqual([{ kind: 'unknown', deviceId: 99, functionId: 10 }]);
     });
 
-    it('returns an empty array when the function is not found on the device', () => {
+    it('returns an unknown step when the function is not found on the device', () => {
         const steps = wireActionToStep({ deviceId: 1, functionId: 99, data: IRIS_NO_ID }, [TV_DEVICE]);
 
-        expect(steps).toEqual([]);
+        expect(steps).toEqual([{ kind: 'unknown', deviceId: 1, functionId: 99 }]);
     });
 });
 

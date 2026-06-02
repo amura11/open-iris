@@ -10,7 +10,7 @@ export interface AssignmentDisplay {
     steps:    SequenceStep[];
 }
 
-function resolveStepLabel(step: SequenceStep, states: State[]): string {
+export function resolveStepLabel(step: SequenceStep, states: State[]): string {
     if (step.kind === 'device') {
         return step.deviceFunction.name;
     }
@@ -24,24 +24,23 @@ function resolveStepLabel(step: SequenceStep, states: State[]): string {
         return `Pause ${step.durationMs}ms`;
     }
 
+    if (step.kind === 'unknown') {
+        return 'Unknown action';
+    }
+
     return 'Power off active';
 }
 
-function resolveStepAsDisplay(step: SequenceStep, states: State[]): AssignmentDisplay {
+export function resolveStepDeviceName(step: SequenceStep): string {
     if (step.kind === 'device') {
-        return { kind: 'single_action', title: step.deviceFunction.name, subtitle: step.device.name, steps: [] };
+        return step.device.name;
     }
 
-    if (step.kind === 'navigate') {
-        const state = states.find(s => s.id === step.targetStateId);
-        return { kind: 'single_action', title: `Navigate → ${state?.name ?? 'Unknown'}`, subtitle: 'System', steps: [] };
-    }
+    return 'System';
+}
 
-    if (step.kind === 'pause') {
-        return { kind: 'single_action', title: `Pause ${step.durationMs}ms`, subtitle: 'System', steps: [] };
-    }
-
-    return { kind: 'single_action', title: 'Power off active', subtitle: 'System', steps: [] };
+function resolveStepAsDisplay(step: SequenceStep, states: State[]): AssignmentDisplay {
+    return { kind: 'single_action', title: resolveStepLabel(step, states), subtitle: resolveStepDeviceName(step), steps: [] };
 }
 
 export function resolveAssignmentDisplay(

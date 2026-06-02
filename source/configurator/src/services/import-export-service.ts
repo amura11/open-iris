@@ -1,5 +1,5 @@
 import type { WireConfig, WireState, WireDevice, WireDeviceFunction, WireSequence, WireMetadata, WireIdCounters, WireJsonObject } from '@model/wire-types.ts';
-import type { StateType, DeviceType, DevicePowerMode, StateId, SequenceId, ScreenButtonId, DeviceId, FunctionId } from '@model/configurator-types.ts';
+import type { StateType, DeviceType, DevicePowerMode, StateId, SequenceId, DeviceId } from '@model/configurator-types.ts';
 import type { ButtonCode } from '@model/button-codes.ts';
 import {
     MAGIC, VERSION,
@@ -647,7 +647,7 @@ async function deserializeConfig(bytes: Uint8Array): Promise<WireConfig> {
     }
 
     const defaultMeta: WireMetadata = {
-        idCounters:       { device: 0, function: 0, sequence: 0, state: 1, dataBlock: 0 },
+        idCounters:       { device: 0, function: 0, sequence: 0, state: 1, dataBlock: 0, screenButton: 1 },
         deviceMetadata:   [],
         functionMetadata: [],
         sequenceMetadata: [],

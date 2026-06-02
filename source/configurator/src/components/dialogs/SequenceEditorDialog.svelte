@@ -140,8 +140,6 @@
                                     <div class="step-row flex items-center gap-1 px-2 py-1 rounded">
                                         <span class="step-index text-xs text-surface-500-400 shrink-0">{index + 1}</span>
                                         <span class="text-sm flex-1 min-w-0 truncate">{stepLabel(step)}</span>
-                                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                                         <button
                                             class="btn-icon hover:preset-tonal"
                                             title="Move up"
@@ -150,8 +148,6 @@
                                         >
                                             <ArrowUpIcon class="size-3" />
                                         </button>
-                                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                                         <button
                                             class="btn-icon hover:preset-tonal"
                                             title="Move down"
@@ -160,8 +156,6 @@
                                         >
                                             <ArrowDownIcon class="size-3" />
                                         </button>
-                                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                                         <button
                                             class="btn-icon hover:preset-tonal"
                                             title="Remove"
@@ -188,8 +182,6 @@
 
                 <footer class="flex justify-end gap-2 p-3 border-t border-surface-200-800 shrink-0">
                     <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button
                         class="btn preset-filled-primary-500"
                         disabled={steps.length < 2}

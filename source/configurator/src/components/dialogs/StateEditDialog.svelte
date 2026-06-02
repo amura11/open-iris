@@ -247,8 +247,6 @@
 
                 <footer class="flex justify-end gap-2">
                     <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button class="btn preset-filled-primary-500" onclick={handleConfirm}>
                         {mode === 'create' ? 'Add' : 'Save'}
                     </button>

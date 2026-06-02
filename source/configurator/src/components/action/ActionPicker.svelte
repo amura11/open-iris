@@ -158,8 +158,6 @@
             oninput={(e: Event) => { filterQuery = (e.target as HTMLInputElement).value; }}
         />
         {#if filterQuery}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button
                 class="absolute right-2 top-1/2 -translate-y-1/2 btn-icon hover:preset-tonal size-5"
                 onclick={() => { filterQuery = ''; }}
@@ -196,8 +194,6 @@
                             style="visibility: {selectedKey === itemKey(item) ? 'visible' : 'hidden'};"
                         />
                     {:else}
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                         <button class="plus-btn ml-2" onclick={(e) => { e.stopPropagation(); handlePlusClick(item); }}>+</button>
                     {/if}
                 </div>

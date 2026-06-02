@@ -36,7 +36,7 @@
             return;
         }
 
-        configuratorStore.deviceService.search(query).then(results => {
+        configuratorStore.searchDeviceCatalog(query).then(results => {
             templateResults = results;
         });
     });
@@ -193,8 +193,6 @@
                             oninput={(e: Event) => { searchQuery = (e.target as HTMLInputElement).value; }}
                         />
                         {#if searchQuery}
-                            <!-- svelte-ignore a11y_click_events_have_key_events -->
-                            <!-- svelte-ignore a11y_no_static_element_interactions -->
                             <button
                                 class="absolute right-2 top-1/2 -translate-y-1/2 btn-icon hover:preset-tonal size-5"
                                 onclick={() => { searchQuery = ''; }}
@@ -243,8 +241,6 @@
                                 {@const isExpanded = expandedDeviceIds.has(device.id)}
                                 <div class="device-row border-b border-surface-200-800">
                                     <div class="flex items-start gap-2 px-3 py-2.5">
-                                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                                         <button
                                             class="btn-icon hover:preset-tonal size-5 shrink-0 mt-0.5"
                                             onclick={() => toggleDevice(device.id)}
@@ -270,8 +266,6 @@
                                         </div>
 
                                         <div class="flex items-center gap-1.5 shrink-0">
-                                            <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                            <!-- svelte-ignore a11y_no_static_element_interactions -->
                                             <button
                                                 class="btn-icon btn-icon-sm hover:preset-tonal"
                                                 title="Rename device"
@@ -279,8 +273,6 @@
                                             >
                                                 <PencilIcon class="size-3.5" />
                                             </button>
-                                            <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                            <!-- svelte-ignore a11y_no_static_element_interactions -->
                                             <button
                                                 class="btn btn-sm preset-outlined-error-500"
                                                 onclick={() => handleRemoveClick(device.id)}
@@ -339,8 +331,6 @@
             {@const showAddButton = !hasInstances || template.allowsMultipleInstances}
             <div class="device-row border-b border-surface-200-800">
                 <div class="flex items-start gap-2 px-3 py-2.5">
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button
                         class="btn-icon hover:preset-tonal size-5 shrink-0 mt-0.5"
                         onclick={() => toggleTemplate(template.identifier)}
@@ -371,8 +361,6 @@
                     </div>
 
                     {#if showAddButton}
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                         <button
                             class="btn btn-sm hover:preset-tonal shrink-0"
                             onclick={() => handleAddClick(template)}
@@ -428,8 +416,6 @@
                 </p>
                 <footer class="flex justify-end gap-2 pt-1">
                     <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button class="btn preset-outlined-error-500" onclick={handleRemoveConfirm}>Remove</button>
                 </footer>
             </Dialog.Content>
@@ -458,8 +444,6 @@
                 </label>
                 <footer class="flex justify-end gap-2">
                     <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button
                         class="btn preset-filled-primary-500"
                         disabled={!newInstanceName.trim()}
@@ -491,8 +475,6 @@
                 </label>
                 <footer class="flex justify-end gap-2">
                     <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button
                         class="btn preset-filled-primary-500"
                         disabled={!editName.trim()}

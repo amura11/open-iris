@@ -68,7 +68,7 @@ describe('assignmentLabel — action assignments', () => {
     it('returns power off label', () => {
         const assignment: ButtonAssignment = { kind: 'action', deviceId: SYSTEM_DEVICE_ID, functionId: SYSTEM_FN_POWER_OFF_ACTIVE, data: 0 };
 
-        expect(assignmentLabel(assignment, devices, [], states)).toBe('Power off active devices');
+        expect(assignmentLabel(assignment, devices, [], states)).toBe('Power off active');
     });
 });
 
@@ -121,7 +121,7 @@ describe('assignmentLabel — sequence assignments', () => {
         }];
         const assignment: ButtonAssignment = { kind: 'sequence', sequenceId: 5 };
 
-        expect(assignmentLabel(assignment, devices, sequences, states)).toBe('Power off active devices');
+        expect(assignmentLabel(assignment, devices, sequences, states)).toBe('Power off active');
     });
 
     it('returns step count for a multi-step anonymous sequence', () => {

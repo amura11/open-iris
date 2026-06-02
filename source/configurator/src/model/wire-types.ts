@@ -104,11 +104,12 @@ export interface WireFunctionMetadata {
 }
 
 export interface WireIdCounters {
-    device:    number;
-    function:  number;
-    sequence:  number;
-    state:     number;
-    dataBlock: number;
+    device:        number;
+    function:      number;
+    sequence:      number;
+    state:         number;
+    dataBlock:     number;
+    screenButton?: number;
 }
 
 export interface WireMetadata {

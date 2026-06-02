@@ -30,7 +30,7 @@ const BLANK_STATE: State = {
 
 class UIStore {
     selection        = $state<Selection>(null);
-    panel            = $state<PanelState>({ width: Math.min(600, Math.round(window.innerWidth / 3)) });
+    panel            = $state<PanelState>({ width: Math.min(600, Math.round((typeof window !== 'undefined' ? window.innerWidth : 320) / 3)) });
     importError      = $state<string | null>(null);
     stateEditDialog  = $state<StateEditDialogState>({ open: false, mode: 'edit', initialState: BLANK_STATE });
     deleteDialog     = $state<DeleteDialogState>({ open: false, pendingName: '' });

@@ -1,9 +1,12 @@
 <script lang="ts">
     import { untrack } from 'svelte';
+    import { dndzone } from 'svelte-dnd-action';
+    import type { DndEvent } from 'svelte-dnd-action';
     import { GripVerticalIcon, XIcon } from '@lucide/svelte';
     import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
     import type { SequenceStep, BackToSingleContext } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
+    import { resolveStepLabel, resolveStepDeviceName } from '@utils/assignment-display.ts';
     import ActionCombobox from './ActionCombobox.svelte';
 
     interface Props {
@@ -30,9 +33,17 @@
 
     // ── State ─────────────────────────────────────────────────────────────────
 
+    interface OrderedStep {
+        id:   number;
+        step: SequenceStep;
+    }
+
+    let dndIdCounter = 0;
+    const newDndId   = () => dndIdCounter++;
+
     // untrack() captures the prop's value at mount time only — this component
     // owns its state from that point on, independent of the parent's prop.
-    let steps        = $state<SequenceStep[]>(untrack(() => initialSteps));
+    let orderedSteps = $state<OrderedStep[]>(untrack(() => initialSteps).map(step => ({ id: newDndId(), step })));
     let seqName      = $state(untrack(() => initialName));
     let seqDelayMs   = $state(untrack(() => initialDelayMs));
     let isNamed      = $state(untrack(() => initialIsNamed));
@@ -41,83 +52,23 @@
 
     let confirmDialogOpen = $state(false);
 
-    let stepCount = $derived(steps.length);
+    let steps     = $derived(orderedSteps.map(o => o.step));
+    let stepCount = $derived(orderedSteps.length);
     let stepLabel = $derived(stepCount === 1 ? '1 step' : `${stepCount} steps`);
     let isReusable = $derived(seqName.trim().length > 0);
 
     // ── Drag-and-drop ─────────────────────────────────────────────────────────
 
-    let dragSourceIndex = $state<number | null>(null);
-    let dragOverIndex   = $state<number | null>(null);
-
-    function handleDragStart(index: number, event: DragEvent) {
-        dragSourceIndex = index;
-
-        if (event.dataTransfer) {
-            event.dataTransfer.effectAllowed = 'move';
-        }
+    function handleDndConsider(event: CustomEvent<DndEvent<OrderedStep>>) {
+        orderedSteps = event.detail.items;
     }
 
-    function handleDragEnd() {
-        dragSourceIndex = null;
-        dragOverIndex   = null;
-    }
-
-    function handleDragOver(index: number, event: DragEvent) {
-        event.preventDefault();
-
-        if (dragSourceIndex !== null && index !== dragSourceIndex) {
-            dragOverIndex = index;
-        }
-    }
-
-    function handleDragLeave(index: number) {
-        if (dragOverIndex === index) {
-            dragOverIndex = null;
-        }
-    }
-
-    function handleDrop(targetIndex: number, event: DragEvent) {
-        event.preventDefault();
-
-        if (dragSourceIndex !== null && dragSourceIndex !== targetIndex) {
-            const reordered = [...steps];
-            const [moved]   = reordered.splice(dragSourceIndex, 1);
-            reordered.splice(targetIndex, 0, moved);
-            steps = reordered;
-            markModifiedAndNotify();
-        }
-
-        dragSourceIndex = null;
-        dragOverIndex   = null;
+    function handleDndFinalize(event: CustomEvent<DndEvent<OrderedStep>>) {
+        orderedSteps = event.detail.items;
+        markModifiedAndNotify();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
-
-    function stepName(step: SequenceStep): string {
-        if (step.kind === 'device') {
-            return step.deviceFunction.name;
-        }
-
-        if (step.kind === 'navigate') {
-            const target = configuratorStore.states.find(s => s.id === step.targetStateId);
-            return `Navigate → ${target?.name ?? 'Unknown'}`;
-        }
-
-        if (step.kind === 'pause') {
-            return `Pause ${step.durationMs}ms`;
-        }
-
-        return 'Power off active devices';
-    }
-
-    function stepDevice(step: SequenceStep): string {
-        if (step.kind === 'device') {
-            return step.device.name;
-        }
-
-        return 'System';
-    }
 
     function markModifiedAndNotify() {
         isNamed = false;
@@ -132,12 +83,12 @@
     // ── Handlers ──────────────────────────────────────────────────────────────
 
     function handleAddStep(selection: SequenceStep) {
-        steps = [...steps, selection];
+        orderedSteps = [...orderedSteps, { id: newDndId(), step: selection }];
         markModifiedAndNotify();
     }
 
-    function handleRemoveStep(index: number) {
-        steps = steps.filter((_, stepIndex) => stepIndex !== index);
+    function handleRemoveStep(id: number) {
+        orderedSteps = orderedSteps.filter(o => o.id !== id);
         markModifiedAndNotify();
     }
 
@@ -173,8 +124,9 @@
 
     function doBackToSingle() {
         confirmDialogOpen = false;
-        const firstStep = steps.length > 0 ? steps[0] : null;
-        onBackToSingle({ kind: 'anonymous', firstStep });
+        const firstStep     = steps.length > 0 ? steps[0] : null;
+        const safeFirstStep = firstStep?.kind === 'unknown' ? null : firstStep;
+        onBackToSingle({ kind: 'anonymous', firstStep: safeFirstStep });
     }
 </script>
 
@@ -233,30 +185,23 @@
                     No steps yet — add actions above.
                 </p>
             {:else}
-                <div class="px-2 py-2 flex flex-col gap-1">
-                    {#each steps as step, index (index)}
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
-                        <div
-                            class="seq-row flex items-center gap-1"
-                            class:drag-over={dragOverIndex === index}
-                            class:dragging={dragSourceIndex === index}
-                            draggable="true"
-                            ondragstart={(event) => handleDragStart(index, event)}
-                            ondragend={handleDragEnd}
-                            ondragover={(event) => handleDragOver(index, event)}
-                            ondragleave={() => handleDragLeave(index)}
-                            ondrop={(event) => handleDrop(index, event)}
-                        >
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                    use:dndzone={{ items: orderedSteps, flipDurationMs: 150 }}
+                    onconsider={handleDndConsider}
+                    onfinalize={handleDndFinalize}
+                    class="px-2 py-2 flex flex-col gap-1"
+                >
+                    {#each orderedSteps as ordered, index (ordered.id)}
+                        <div class="seq-row flex items-center gap-1">
                             <GripVerticalIcon class="size-4 text-surface-500-400 shrink-0" style="cursor: grab;" />
                             <span class="seq-num text-xs text-surface-500-400 shrink-0">{index + 1}</span>
-                            <span class="text-sm flex-1 min-w-0 truncate">{stepName(step)}</span>
-                            <span class="text-xs text-surface-500-400 shrink-0">{stepDevice(step)}</span>
-                            <!-- svelte-ignore a11y_click_events_have_key_events -->
-                            <!-- svelte-ignore a11y_no_static_element_interactions -->
+                            <span class="text-sm flex-1 min-w-0 truncate">{resolveStepLabel(ordered.step, configuratorStore.states)}</span>
+                            <span class="text-xs text-surface-500-400 shrink-0">{resolveStepDeviceName(ordered.step)}</span>
                             <button
                                 class="btn-icon hover:preset-tonal shrink-0"
                                 title="Remove step"
-                                onclick={() => handleRemoveStep(index)}
+                                onclick={() => handleRemoveStep(ordered.id)}
                             >
                                 <XIcon class="size-3" />
                             </button>
@@ -269,8 +214,6 @@
 
     <!-- Footer -->
     <div class="flex items-center border-t border-surface-200-800 px-2 py-2 shrink-0">
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <button class="btn btn-sm hover:preset-tonal" onclick={handleBackToSingleClick}>
             ✕ Back to single action
         </button>
@@ -293,8 +236,6 @@
                 </p>
                 <footer class="flex justify-end gap-2">
                     <Dialog.CloseTrigger class="btn btn-sm hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button class="btn btn-sm preset-filled-primary-500" onclick={doBackToSingle}>Discard</button>
                 </footer>
             </Dialog.Content>
@@ -335,13 +276,6 @@
     }
 
     .seq-row:active { cursor: grabbing; }
-
-    .seq-row.dragging { opacity: 0.35; }
-
-    .seq-row.drag-over {
-        border-color: var(--color-primary-600);
-        background: light-dark(var(--color-primary-50), var(--color-primary-950));
-    }
 
     .seq-num {
         min-width: 1rem;

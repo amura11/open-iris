@@ -41,7 +41,7 @@ function actionLabel(
             return `Pause ${action.data}ms`;
         }
 
-        return 'Power off active devices';
+        return 'Power off active';
     }
 
     const device = devices.find(d => d.id === action.deviceId);
@@ -64,5 +64,9 @@ function stepLabel(step: SequenceStep, states: State[]): string {
         return `Pause ${step.durationMs}ms`;
     }
 
-    return 'Power off active devices';
+    if (step.kind === 'unknown') {
+        return 'Unknown action';
+    }
+
+    return 'Power off active';
 }

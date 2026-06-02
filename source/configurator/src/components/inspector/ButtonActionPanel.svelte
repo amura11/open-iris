@@ -18,76 +18,38 @@
 
     // ── Initialization helpers ────────────────────────────────────────────────
 
-    function isAssignmentNamed(assignment: ButtonAssignment | null): boolean {
+    interface SequenceEditorSeed {
+        mode:         'single' | 'sequence';
+        steps:        SequenceStep[];
+        name:         string;
+        delayMs:      number;
+        isNamed:      boolean;
+        namedId:      number | null;
+        hasBeenNamed: boolean;
+    }
+
+    const BLANK_SEED: SequenceEditorSeed = {
+        mode: 'single', steps: [], name: '', delayMs: 200, isNamed: false, namedId: null, hasBeenNamed: false,
+    };
+
+    function resolveEditorSeed(assignment: ButtonAssignment | null): SequenceEditorSeed {
         if (assignment?.kind !== 'sequence') {
-            return false;
+            return BLANK_SEED;
         }
 
         const sequence = configuratorStore.sequences.find(s => s.id === assignment.sequenceId);
-        return sequence?.name !== undefined;
-    }
+        const isNamed  = sequence?.name !== undefined;
+        const mode     = (isNamed || (sequence && sequence.steps.length > 1)) ? 'sequence' : 'single';
 
-    function resolveInitialMode(): 'single' | 'sequence' {
-        if (currentAssignment?.kind === 'sequence') {
-            if (isAssignmentNamed(currentAssignment)) {
-                return 'sequence';
-            }
-
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
-
-            if (sequence && sequence.steps.length > 1) {
-                return 'sequence';
-            }
-        }
-
-        return 'single';
-    }
-
-    function resolveInitialSteps(): SequenceStep[] {
-        if (currentAssignment?.kind === 'sequence') {
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
-
-            if (sequence) {
-                return sequence.steps;
-            }
-        }
-
-        return [];
-    }
-
-    function resolveInitialName(): string {
-        if (currentAssignment?.kind === 'sequence') {
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
-            return sequence?.name ?? '';
-        }
-        return '';
-    }
-
-    function resolveInitialDelay(): number {
-        if (currentAssignment?.kind === 'sequence') {
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
-            return sequence?.delayMs ?? 200;
-        }
-        return 200;
-    }
-
-    function resolveInitialIsNamed(): boolean {
-        return isAssignmentNamed(currentAssignment);
-    }
-
-    function resolveInitialNamedId(): number | null {
-        if (currentAssignment?.kind === 'sequence' && isAssignmentNamed(currentAssignment)) {
-            return currentAssignment.sequenceId;
-        }
-        return null;
-    }
-
-    function resolveInitialHasBeenNamed(): boolean {
-        if (currentAssignment?.kind === 'sequence') {
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
-            return sequence?.name !== undefined;
-        }
-        return false;
+        return {
+            mode,
+            steps:        sequence?.steps ?? [],
+            name:         sequence?.name ?? '',
+            delayMs:      sequence?.delayMs ?? 200,
+            isNamed,
+            namedId:      isNamed ? assignment.sequenceId : null,
+            hasBeenNamed: isNamed,
+        };
     }
 
     function resolveSelectedKey(): string | undefined {
@@ -115,11 +77,11 @@
         }
 
         if (currentAssignment?.kind === 'sequence') {
-            if (isAssignmentNamed(currentAssignment)) {
+            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
+
+            if (sequence?.name !== undefined) {
                 return `named:${currentAssignment.sequenceId}`;
             }
-
-            const sequence = configuratorStore.sequences.find(s => s.id === currentAssignment.sequenceId);
 
             if (sequence && sequence.steps.length === 1) {
                 const step = sequence.steps[0];
@@ -145,18 +107,16 @@
 
     // ── Coordinator state ─────────────────────────────────────────────────────
 
-    let mode        = $state<'single' | 'sequence'>(resolveInitialMode());
+    // svelte-ignore state_referenced_locally — intentional snapshot; mode transitions update editorSeed explicitly
+    const initialSeed = resolveEditorSeed(currentAssignment);
+
+    let mode        = $state<'single' | 'sequence'>(initialSeed.mode);
     let selectedKey = $state<string | undefined>(resolveSelectedKey());
 
-    // Initial values passed to SequenceActionEditor on mount.
+    // Seed passed to SequenceActionEditor on mount.
     // Updated before each mode switch so the new SequenceActionEditor
     // instance mounts with the correct state.
-    let sequenceInitialSteps        = $state(resolveInitialSteps());
-    let sequenceInitialName         = $state(resolveInitialName());
-    let sequenceInitialDelayMs      = $state(resolveInitialDelay());
-    let sequenceInitialIsNamed      = $state(resolveInitialIsNamed());
-    let sequenceInitialNamedId      = $state<number | null>(resolveInitialNamedId());
-    let sequenceInitialHasBeenNamed = $state(resolveInitialHasBeenNamed());
+    let editorSeed = $state<SequenceEditorSeed>(initialSeed);
 
     $effect(() => {
         if (currentAssignment === null) {
@@ -179,12 +139,15 @@
     function handleSelectNamed(sequenceId: number) {
         const sequence = configuratorStore.sequences.find(s => s.id === sequenceId);
 
-        sequenceInitialSteps        = sequence?.steps ?? [];
-        sequenceInitialName         = sequence?.name ?? '';
-        sequenceInitialDelayMs      = sequence?.delayMs ?? 200;
-        sequenceInitialIsNamed      = true;
-        sequenceInitialNamedId      = sequenceId;
-        sequenceInitialHasBeenNamed = sequence?.name !== undefined;
+        editorSeed = {
+            mode:         'sequence',
+            steps:        sequence?.steps ?? [],
+            name:         sequence?.name ?? '',
+            delayMs:      sequence?.delayMs ?? 200,
+            isNamed:      true,
+            namedId:      sequenceId,
+            hasBeenNamed: sequence?.name !== undefined,
+        };
 
         mode = 'sequence';
         onAssignNamed(sequenceId);
@@ -218,12 +181,7 @@
             }
         }
 
-        sequenceInitialSteps        = firstSteps;
-        sequenceInitialName         = '';
-        sequenceInitialDelayMs      = 200;
-        sequenceInitialIsNamed      = false;
-        sequenceInitialNamedId      = null;
-        sequenceInitialHasBeenNamed = false;
+        editorSeed = { mode: 'sequence', steps: firstSteps, name: '', delayMs: 200, isNamed: false, namedId: null, hasBeenNamed: false };
 
         mode = 'sequence';
 
@@ -259,8 +217,6 @@
             onSelectNamed={handleSelectNamed}
         />
         <div class="flex items-center border-t border-surface-200-800 mt-2 pt-2">
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button class="btn btn-sm hover:preset-tonal" onclick={handleTurnIntoSequence}>
                 + Turn into sequence
             </button>
@@ -268,12 +224,12 @@
     </div>
 {:else}
     <SequenceActionEditor
-        initialSteps={sequenceInitialSteps}
-        initialName={sequenceInitialName}
-        initialDelayMs={sequenceInitialDelayMs}
-        initialIsNamed={sequenceInitialIsNamed}
-        initialNamedId={sequenceInitialNamedId}
-        initialHasBeenNamed={sequenceInitialHasBeenNamed}
+        initialSteps={editorSeed.steps}
+        initialName={editorSeed.name}
+        initialDelayMs={editorSeed.delayMs}
+        initialIsNamed={editorSeed.isNamed}
+        initialNamedId={editorSeed.namedId}
+        initialHasBeenNamed={editorSeed.hasBeenNamed}
         {onAssignSequence}
         onBackToSingle={handleBackToSingle}
     />

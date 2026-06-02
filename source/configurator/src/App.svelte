@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onMount } from 'svelte';
     import { CpuIcon, UploadIcon, DownloadIcon, PlusCircleIcon, PencilIcon, Trash2Icon, OctagonAlertIcon, TriangleAlertIcon, XIcon } from '@lucide/svelte';
     import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
     import type { State } from '@model/configurator-types.ts';
@@ -10,7 +11,7 @@
     import StateEditDialog from '@components/dialogs/StateEditDialog.svelte';
     import DeviceDiscoveryDialog from '@components/dialogs/DeviceDiscoveryDialog.svelte';
 
-    configuratorStore.loadLayout();
+    onMount(() => { configuratorStore.loadLayout(); });
 
     // ── Panel resize ──────────────────────────────────────────────────────────
 
@@ -58,14 +59,12 @@
     // ── Import / export ───────────────────────────────────────────────────────
 
     async function handleExport() {
-        const bytes = await configuratorStore.importExportService.serialize(configuratorStore.toWireConfig());
-        downloadFile(bytes, 'remote.bin');
+        downloadFile(await configuratorStore.serializeConfig(), 'remote.bin');
     }
 
     async function handleImport() {
         try {
-            const bytes = await pickFile('.bin');
-            configuratorStore.loadFromWireConfig(await configuratorStore.importExportService.deserialize(bytes));
+            await configuratorStore.deserializeAndLoad(await pickFile('.bin'));
             uiStore.setImportError(null);
         } catch (error) {
             uiStore.setImportError(`Import failed: ${error}`);
@@ -107,18 +106,12 @@
                         <option value={String(s.id)}>{s.name}</option>
                     {/each}
                 </select>
-                <!-- svelte-ignore a11y_click_events_have_key_events -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <button class="btn-icon hover:preset-tonal" title="Add state" onclick={() => uiStore.openStateCreate()}>
                     <PlusCircleIcon class="size-4" />
                 </button>
-                <!-- svelte-ignore a11y_click_events_have_key_events -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <button class="btn-icon hover:preset-tonal" title="Edit state" onclick={() => uiStore.openStateEdit(configuratorStore.selectedState)}>
                     <PencilIcon class="size-4" />
                 </button>
-                <!-- svelte-ignore a11y_click_events_have_key_events -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <button
                     class="btn-icon hover:preset-tonal"
                     title="Delete state"
@@ -131,8 +124,6 @@
         </div>
 
         <div class="flex items-center gap-3 justify-end">
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button class="btn btn-sm hover:preset-tonal" onclick={() => { uiStore.deviceDialogOpen = true; }}>
                 <CpuIcon class="size-4" />
                 Devices
@@ -142,14 +133,10 @@
                     </span>
                 {/if}
             </button>
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button class="btn btn-sm hover:preset-tonal" title="Import remote.bin" onclick={handleImport} disabled={!configuratorStore.layout}>
                 <UploadIcon class="size-4" />
                 Import
             </button>
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button class="btn btn-sm preset-filled-primary-500" title="Export remote.bin" onclick={handleExport} disabled={!configuratorStore.layout}>
                 <DownloadIcon class="size-4" />
                 Export
@@ -186,8 +173,6 @@
                 <div class="import-toast">
                     <TriangleAlertIcon class="size-4 text-warning-500 shrink-0" />
                     <span class="text-sm">{uiStore.importError}</span>
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <button class="btn-icon hover:preset-tonal size-5 shrink-0" onclick={() => uiStore.setImportError(null)} aria-label="Dismiss">
                         <XIcon class="size-3" />
                     </button>
@@ -228,8 +213,6 @@
                     <p class="text-sm m-0">Delete &ldquo;{uiStore.deleteDialog.pendingName}&rdquo;? This cannot be undone.</p>
                     <footer class="flex justify-end gap-2">
                         <Dialog.CloseTrigger class="btn hover:preset-tonal">Cancel</Dialog.CloseTrigger>
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
                         <button class="btn preset-outlined-error-500" onclick={confirmStateDelete}>Delete</button>
                     </footer>
                 </Dialog.Content>

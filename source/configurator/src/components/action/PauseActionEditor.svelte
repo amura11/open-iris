@@ -27,11 +27,7 @@
         />
     </label>
     <div class="flex gap-2 justify-end">
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <button class="btn btn-sm hover:preset-tonal" onclick={onCancel}>Cancel</button>
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <button class="btn btn-sm preset-filled-primary-500" onclick={handleConfirm}>Confirm</button>
     </div>
 </div>

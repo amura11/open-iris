@@ -89,8 +89,6 @@
 
     {#if selectedScreenButton === null && !isPhysicalButtonEditing}
         <div class="p-3 border-t border-surface-200-800 shrink-0 flex">
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <button
                 class="btn btn-sm preset-filled-primary-500 flex-1"
                 disabled={!selection}

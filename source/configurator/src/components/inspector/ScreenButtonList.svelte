@@ -20,10 +20,6 @@
         orderedButtons = [...stateData.screenButtons];
     });
 
-    let nextButtonId = $derived(
-        stateData.screenButtons.reduce((max, btn) => Math.max(max, btn.id), 0) + 1
-    );
-
     function handleDndConsider(event: CustomEvent<DndEvent<ScreenButton>>) {
         orderedButtons = event.detail.items;
     }
@@ -34,8 +30,7 @@
     }
 
     function addButton() {
-        const newButton: ScreenButton = { id: nextButtonId, label: 'New Button', assignment: null };
-        configuratorStore.updateState({ ...stateData, screenButtons: [...stateData.screenButtons, newButton] });
+        configuratorStore.addScreenButton(stateData.id, 'New Button');
     }
 
     function removeButton(button: ScreenButton) {
@@ -68,6 +63,7 @@
                     title={btn.label}
                     {subtitle}
                     kind={display.kind}
+                    states={configuratorStore.states}
                     steps={display.steps}
                     showDragHandle={true}
                     onEdit={() => onSelect(btn)}
@@ -80,8 +76,6 @@
 
     <hr class="hr" />
 
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <button class="btn btn-sm hover:preset-tonal" onclick={addButton}>
         Add Button
     </button>

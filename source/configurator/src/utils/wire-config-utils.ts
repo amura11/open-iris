@@ -29,7 +29,11 @@ export function wireActionToStep(action: WireAction, devices: Device[]): Sequenc
     const device = devices.find(d => d.id === action.deviceId);
     const deviceFunction = device?.functions.find(f => f.id === action.functionId);
 
-    return device && deviceFunction ? [{ kind: 'device', device, deviceFunction }] : [];
+    if (device && deviceFunction) {
+        return [{ kind: 'device', device, deviceFunction }];
+    }
+
+    return [{ kind: 'unknown', deviceId: action.deviceId, functionId: action.functionId }];
 }
 
 // ── UI → Wire conversion ──────────────────────────────────────────────────────
@@ -45,6 +49,10 @@ export function stepToWireAction(step: SequenceStep): WireAction {
 
     if (step.kind === 'pause') {
         return { deviceId: SYSTEM_DEVICE_ID, functionId: SYSTEM_FN_PAUSE, data: step.durationMs };
+    }
+
+    if (step.kind === 'unknown') {
+        return { deviceId: step.deviceId, functionId: step.functionId, data: IRIS_NO_ID };
     }
 
     return { deviceId: SYSTEM_DEVICE_ID, functionId: SYSTEM_FN_POWER_OFF_ACTIVE, data: IRIS_NO_ID };
@@ -158,7 +166,7 @@ export function buildWireConfig(
         sequences:  wireSequences,
         devices:    wireDevices,
         functions:  wireFunctions,
-        dataBlocks: [],
+        dataBlocks: [], // Reserved for future use — no current write path; dataBlock counter is tracked but never incremented.
         metadata: {
             idCounters,
             deviceMetadata:   wireDeviceMetadata,
@@ -229,11 +237,16 @@ export function parseWireConfig(config: WireConfig): ParsedWireConfig {
         })),
     }));
 
+    const maxScreenButtonId = states.flatMap(s => s.screenButtons).reduce((max, b) => Math.max(max, b.id), 0);
+
     return {
         devices,
         sequences,
         states,
         rootStateId: config.rootStateId,
-        idCounters:  config.metadata.idCounters,
+        idCounters:  {
+            ...config.metadata.idCounters,
+            screenButton: config.metadata.idCounters.screenButton ?? (maxScreenButtonId + 1),
+        },
     };
 }

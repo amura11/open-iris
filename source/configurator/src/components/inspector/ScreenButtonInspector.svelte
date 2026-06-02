@@ -1,7 +1,8 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import type { ScreenButton, PendingButtonAssignment } from '@model/configurator-types.ts';
+    import type { ScreenButton, PendingButtonAssignment, SequenceId } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
+    import { stepToAssignment } from '@utils/wire-config-utils.ts';
     import ButtonAssignmentEditor from './ButtonAssignmentEditor.svelte';
 
     interface Props {
@@ -14,7 +15,6 @@
 
     // svelte-ignore state_referenced_locally — intentional snapshot; $effect below re-syncs on button change
     let pendingLabel = $state(button.label);
-    let editorKey    = $state(0);
 
     let committedAssignment = $derived(button.assignment ?? null);
 
@@ -30,31 +30,61 @@
 
         previousButtonId = currentButtonId;
         pendingLabel     = untrack(() => button.label);
-        editorKey        = 0;
     });
 
     function handleSave(pendingAssignment: PendingButtonAssignment | null) {
-        const trimmedLabel = pendingLabel.trim();
-        const labelToSave  = trimmedLabel || button.label;
+        const trimmedLabel       = pendingLabel.trim();
+        const labelToSave        = trimmedLabel || button.label;
+        const activeState        = configuratorStore.selectedState;
+        const previousAssignment = activeState.screenButtons.find(b => b.id === button.id)?.assignment ?? null;
 
-        if (pendingAssignment !== null) {
-            if (pendingAssignment.kind === 'single_action') {
-                configuratorStore.assignScreenButtonAction(button.id, pendingAssignment.step);
-            } else if (pendingAssignment.kind === 'anonymous_sequence') {
-                configuratorStore.assignScreenButtonAnonymousSequence(button.id, pendingAssignment.steps, pendingAssignment.name, pendingAssignment.delayMs);
-            } else if (pendingAssignment.kind === 'named_sequence') {
-                configuratorStore.assignScreenButtonNamedSequence(button.id, pendingAssignment.sequenceId);
+        if (pendingAssignment === null) {
+            if (labelToSave !== button.label) {
+                configuratorStore.updateState({
+                    ...activeState,
+                    screenButtons: activeState.screenButtons.map(b =>
+                        b.id === button.id ? { ...b, label: labelToSave } : b
+                    ),
+                });
             }
-        }
-
-        if (labelToSave !== button.label) {
-            const activeState = configuratorStore.selectedState;
+        } else if (pendingAssignment.kind === 'single_action') {
             configuratorStore.updateState({
                 ...activeState,
                 screenButtons: activeState.screenButtons.map(b =>
-                    b.id === button.id ? { ...b, label: labelToSave } : b
+                    b.id === button.id ? { ...b, assignment: stepToAssignment(pendingAssignment.step), label: labelToSave } : b
                 ),
             });
+
+            if (previousAssignment?.kind === 'sequence') {
+                configuratorStore.deleteAnonymousSequence(previousAssignment.sequenceId);
+            }
+        } else if (pendingAssignment.kind === 'anonymous_sequence') {
+            let sequenceId: SequenceId;
+
+            if (previousAssignment?.kind === 'sequence') {
+                configuratorStore.updateSequence(previousAssignment.sequenceId, pendingAssignment.steps, pendingAssignment.name, pendingAssignment.delayMs);
+                sequenceId = previousAssignment.sequenceId;
+            } else {
+                sequenceId = configuratorStore.addSequence(pendingAssignment.steps, pendingAssignment.name, pendingAssignment.delayMs);
+            }
+
+            configuratorStore.updateState({
+                ...activeState,
+                screenButtons: activeState.screenButtons.map(b =>
+                    b.id === button.id ? { ...b, assignment: { kind: 'sequence' as const, sequenceId }, label: labelToSave } : b
+                ),
+            });
+        } else if (pendingAssignment.kind === 'named_sequence') {
+            configuratorStore.updateState({
+                ...activeState,
+                screenButtons: activeState.screenButtons.map(b =>
+                    b.id === button.id ? { ...b, assignment: { kind: 'sequence' as const, sequenceId: pendingAssignment.sequenceId }, label: labelToSave } : b
+                ),
+            });
+
+            if (previousAssignment?.kind === 'sequence' && previousAssignment.sequenceId !== pendingAssignment.sequenceId) {
+                configuratorStore.deleteAnonymousSequence(previousAssignment.sequenceId);
+            }
         }
 
         onSaveComplete();
@@ -62,15 +92,15 @@
 </script>
 
 {#snippet labelInput()}
-    <div class="flex flex-col gap-1">
-        <label class="text-xs text-surface-500-400 uppercase tracking-wider">Label</label>
+    <label class="label">
+        <span class="label-text text-xs uppercase tracking-wider">Label</span>
         <input class="input" bind:value={pendingLabel} />
-    </div>
+    </label>
 {/snippet}
 
 <ButtonAssignmentEditor
     currentAssignment={committedAssignment}
-    resetKey={`${button.id}-${editorKey}`}
+    resetKey={String(button.id)}
     header={labelInput}
     onSave={handleSave}
     onCancel={onCancel}

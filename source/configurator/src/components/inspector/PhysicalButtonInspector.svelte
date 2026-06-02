@@ -71,6 +71,7 @@
             title={display.title}
             subtitle={display.subtitle}
             kind={display.kind}
+            states={configuratorStore.states}
             steps={display.steps}
             onEdit={handleEnterEdit}
             onClear={committedAssignment ? () => configuratorStore.removePhysicalButtonAssignment(button.buttonCode) : undefined}
