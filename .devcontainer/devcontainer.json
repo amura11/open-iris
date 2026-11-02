@@ -10,7 +10,10 @@
 
     // Mount host git config so identity, aliases, and settings carry over automatically.
     "mounts": [
-        "source=${localEnv:HOME}/.gitconfig,target=/root/.gitconfig,type=bind,consistency=cached"
+        "source=${localEnv:HOME}/.gitconfig,target=/root/.gitconfig,type=bind,consistency=cached",
+        // Persists Claude Code config/login across container rebuilds.
+        // ${devcontainerId} is unique per container, so no per-project slug is needed.
+        "source=claude-config-${devcontainerId},target=/root/.claude,type=volume"
     ],
 
     // Pass through all USB devices so that flashing and monitoring work.
@@ -20,6 +23,8 @@
     "runArgs": ["--privileged", "--device=/dev/bus/usb"],
 
     "features": {
+        "ghcr.io/devcontainers/features/git:1": {},
+        "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/devcontainers/features/node:1": {
             "version": "lts"
         }
@@ -27,9 +32,16 @@
 
     // Keep the IDF_PATH that the base image sets, and add the IDF tools to PATH
     // so idf.py is available in every terminal without any manual sourcing.
+    //
+    // Tokens come from the host environment so nothing is mounted across OSes.
+    //   GH_TOKEN:                  `gh auth token`
+    //   CLAUDE_CODE_OAUTH_TOKEN:   `claude setup-token`
+    // Set them in your shell profile / system env BEFORE launching VS Code.
     "remoteEnv": {
         "IDF_PATH": "/opt/esp/idf",
-        "PATH": "/opt/esp/idf/tools:${containerEnv:PATH}"
+        "PATH": "/opt/esp/idf/tools:${containerEnv:PATH}",
+        "GH_TOKEN": "${localEnv:GH_TOKEN}",
+        "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}"
     },
 
     "customizations": {
@@ -41,9 +53,12 @@
                 "ms-vscode.cpptools-extension-pack",
                 "ms-vscode.cmake-tools",
                 "esbenp.prettier-vscode",
-                "Anthropic.claude-code"
+                "Anthropic.claude-code",
+                "streetsidesoftware.code-spell-checker"
             ],
             "settings": {
+                "editor.formatOnSave": false,
+                "editor.defaultFormatter": "esbenp.prettier-vscode",
                 // Point the IDF extension at the copy of IDF that ships in the image
                 // so it does not try to download its own.
                 "idf.espIdfPath": "/opt/esp/idf",
