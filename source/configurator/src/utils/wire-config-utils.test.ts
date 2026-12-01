@@ -209,7 +209,7 @@ describe('buildWireConfig / parseWireConfig round-trip', () => {
         expect(parsed.sequences[0].delayMs).toBe(200);
     });
 
-    it('preserves sequence name and custom delayMs in metadata', () => {
+    it('preserves sequence name and custom delayMs', () => {
         const sequences: Sequence[] = [{ id: 0, steps: [{ kind: 'power_off_active' }], name: 'Night Mode', delayMs: 500 }];
         const wire = buildWireConfig([], sequences, [ROOT_STATE], 0, DEFAULT_COUNTERS);
         const parsed = parseWireConfig(wire);
@@ -218,7 +218,7 @@ describe('buildWireConfig / parseWireConfig round-trip', () => {
         expect(parsed.sequences[0].delayMs).toBe(500);
     });
 
-    it('omits sequences with default delayMs and no name from metadata', () => {
+    it('omits unnamed sequences from metadata', () => {
         const sequences: Sequence[] = [{ id: 0, steps: [{ kind: 'power_off_active' }], delayMs: 200 }];
         const wire = buildWireConfig([], sequences, [ROOT_STATE], 0, DEFAULT_COUNTERS);
 

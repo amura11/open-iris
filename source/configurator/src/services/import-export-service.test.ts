@@ -22,6 +22,7 @@ function makeMinimalConfig(): WireConfig {
         devices:    [],
         functions:  [],
         dataBlocks: [],
+        hardware:   null,
         metadata: {
             idCounters:       { device: 0, function: 0, sequence: 0, state: 1, dataBlock: 0 },
             deviceMetadata:   [],
@@ -159,7 +160,7 @@ describe('ImportExportService', () => {
                         },
                     ],
                 }],
-                sequences: [{ id: 0, actions: [{ deviceId: 0, functionId: 0, data: 0 }] }],
+                sequences: [{ id: 0, delayMs: 200, actions: [{ deviceId: 0, functionId: 0, data: 0 }] }],
                 devices:   [{ id: 0, name: 'TV', type: 'ir', powerMode: 'none' }],
                 functions: [{ id: 0, deviceId: 0, name: 'Power', data: { type: 'ir', protocol: 'nec', code: BigInt(0x01) } }],
                 metadata: {
@@ -247,7 +248,7 @@ describe('ImportExportService', () => {
                         activeDevices:   [],
                     },
                 ],
-                sequences:  [{ id: 0, actions: [] }],
+                sequences:  [{ id: 0, delayMs: 200, actions: [] }],
                 devices:    [{ id: 0, name: 'TV', type: 'ir', powerMode: 'none' }],
                 functions:  [],
                 metadata: {
@@ -271,17 +272,17 @@ describe('ImportExportService', () => {
             expect(restored.states[2].onDeactivate).toBe(0);
         });
 
-        it('round-trips sequence metadata (name and non-default delayMs)', async () => {
+        it('round-trips sequence delay and metadata name', async () => {
             const original: WireConfig = {
                 ...makeMinimalConfig(),
                 sequences: [
-                    { id: 0, actions: [{ deviceId: 0xFFFF, functionId: 0x0002, data: 500 }] },
-                    { id: 1, actions: [] },
+                    { id: 0, delayMs: 400, actions: [{ deviceId: 0xFFFF, functionId: 0x0002, data: 500 }] },
+                    { id: 1, delayMs: 200, actions: [] },
                 ],
                 metadata: {
                     ...makeMinimalConfig().metadata,
                     sequenceMetadata: [
-                        { sequenceId: 0, name: 'Startup Sequence', delayMs: 400 },
+                        { sequenceId: 0, name: 'Startup Sequence' },
                     ],
                 },
             };
@@ -294,7 +295,34 @@ describe('ImportExportService', () => {
             expect(restored.sequences[0].actions).toEqual([{ deviceId: 0xFFFF, functionId: 0x0002, data: 500 }]);
             expect(restored.metadata.sequenceMetadata).toHaveLength(1);
             expect(restored.metadata.sequenceMetadata[0].name).toBe('Startup Sequence');
-            expect(restored.metadata.sequenceMetadata[0].delayMs).toBe(400);
+            expect(restored.sequences[0].delayMs).toBe(400);
+            expect(restored.sequences[1].delayMs).toBe(200);
+        });
+
+        it('round-trips the hardware section', async () => {
+            const original: WireConfig = {
+                ...makeMinimalConfig(),
+                hardware: {
+                    muxCount:   2,
+                    activeHigh: true,
+                    inputs: [
+                        { inputAddress: 0x0F, buttonCode: ButtonCode.VOL_UP },
+                        { inputAddress: 0x19, buttonCode: ButtonCode.MENU_DOWN },
+                    ],
+                },
+            };
+
+            const bytes = await service.serialize(original);
+            const restored = await service.deserialize(bytes);
+
+            expect(restored.hardware).toEqual(original.hardware);
+        });
+
+        it('reads a file without a hardware section as hardware null', async () => {
+            const bytes = await service.serialize(makeMinimalConfig());
+            const restored = await service.deserialize(bytes);
+
+            expect(restored.hardware).toBeNull();
         });
 
         it('round-trips a REST device function', async () => {

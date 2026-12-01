@@ -7,3 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
     && rm -rf /var/lib/apt/lists/*
+
+# The component manager bundled with IDF 5.3 (1.5.x) cannot parse the
+# dependency rules used by current LVGL releases on the component registry.
+RUN /opt/esp/python_env/idf5.3_py3.10_env/bin/python -m pip install --no-cache-dir "idf-component-manager~=2.2"

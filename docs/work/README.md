@@ -12,6 +12,7 @@
 | [IR8](IR8-binary-inspector.md) | Binary Config Inspector | Ready | Needs update for IR10 before implementation |
 | [IR9](IR9-power-management.md) | Power Management | Closed | Superseded by IR10 |
 | [IR10](IR10-config-refactor.md) | Config Refactor — Relational Action Model | Preparing | Supersedes IR9; informs IR6, IR7, IR8 |
+| [IR11](IR11-firmware-milestone-1.md) | Firmware Milestone 1 — Working Remote | Done | Awaiting bring-up on physical hardware |
 
 ## Statuses
 

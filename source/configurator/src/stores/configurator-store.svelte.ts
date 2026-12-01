@@ -4,6 +4,7 @@ import type { WireConfig, WireIdCounters } from '@model/wire-types.ts';
 import type { RemoteLayout } from '@layout/layout-types.ts';
 import type { DeviceTemplate } from '@model/device-catalog-types.ts';
 import { loadLayout as loadLayoutFile } from '@layout/layout-loader.ts';
+import { hardwareToWire } from '@layout/hardware-utils.ts';
 import { loadAppConfig } from '../app-config.ts';
 import { DeviceService } from '@services/device-service.ts';
 import { ImportExportService } from '@services/import-export-service.ts';
@@ -342,7 +343,8 @@ export class ConfiguratorStore {
     // ── Wire format translation ────────────────────────────────────────────────
 
     toWireConfig(): WireConfig {
-        return buildWireConfig(this.devices, this.sequences, this.states, this.rootStateId, this.idCounters);
+        const hardware = this.layout ? hardwareToWire(this.layout.hardware) : null;
+        return buildWireConfig(this.devices, this.sequences, this.states, this.rootStateId, this.idCounters, hardware);
     }
 
     loadFromWireConfig(config: WireConfig): void {

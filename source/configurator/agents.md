@@ -52,7 +52,17 @@ colorDisplay = true
 svgElementId = "btn-vol-up"
 buttonCode   = "VOL_UP"
 friendlyName = "Volume Up"
+
+[hardware]
+muxCount   = 3
+activeHigh = false
+
+[[hardware.inputs]]
+input  = "mux1.3"      # or encoder.push / encoder.cw / encoder.ccw
+button = "VOL_UP"
 ```
+
+The `[hardware]` table maps physical inputs (74HC151 mux channels, rotary encoder) to button codes and is written into `remote.bin` as the hardware section. `MENU_*` codes may appear only there.
 
 SVG element IDs in `screen.svgElementId` and `buttons[].svgElementId` must match actual `id` attributes in the embedded SVG. `app-config.json` references layouts by path (e.g. `/layouts/default.toml`). The Vite dev server serves `layouts/` under `/layouts/` (with `text/plain; charset=utf-8` for `.toml` files); on build it is copied to `dist/layouts/` via the `layoutsPlugin` in `vite.config.ts`.
 

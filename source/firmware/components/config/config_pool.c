@@ -1,6 +1,9 @@
 #include "config_internal.h"
 #include <stdlib.h>
 #include <string.h>
+#include "esp_log.h"
+
+static const char *TAG = "iris_config";
 
 // ── Pool freeing ──────────────────────────────────────────────────────────────
 
@@ -53,8 +56,11 @@ void free_state_pool(iris_config_t *config)
         free(state_record->active_devices);
         free(state_record->physical_buttons);
 
-        for (uint16_t screen_button_index = 0; screen_button_index < state_record->screen_button_count; screen_button_index++) {
-            free(state_record->screen_buttons[screen_button_index].label);
+        // A failed parse can leave a count set with no array behind it.
+        if (state_record->screen_buttons) {
+            for (uint16_t screen_button_index = 0; screen_button_index < state_record->screen_button_count; screen_button_index++) {
+                free(state_record->screen_buttons[screen_button_index].label);
+            }
         }
 
         free(state_record->screen_buttons);
@@ -65,10 +71,58 @@ void free_state_pool(iris_config_t *config)
     config->state_count = 0;
 }
 
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+static esp_err_t read_record(iris_reader_t reader, const iris_index_entry_t *index_entry, uint8_t **record_bytes_output)
+{
+    // malloc(0) may return NULL; always allocate at least one byte.
+    uint8_t *record_bytes = malloc(index_entry->data_length > 0 ? index_entry->data_length : 1);
+
+    if (!record_bytes) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    esp_err_t error = reader.read(reader.context, index_entry->data_offset, record_bytes, index_entry->data_length);
+
+    if (error != ESP_OK) {
+        free(record_bytes);
+        return error;
+    }
+
+    *record_bytes_output = record_bytes;
+
+    return ESP_OK;
+}
+
+// Resolves the status of a finished record parse: truncation beats allocation
+// failure because a truncated record also leaves string pointers NULL.
+static esp_err_t finish_record(const record_cursor_t *cursor, bool allocation_failed, const char *record_kind, uint16_t record_id)
+{
+    if (cursor->overflowed) {
+        ESP_LOGE(TAG, "%s %u is truncated or malformed", record_kind, record_id);
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    if (allocation_failed) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    return ESP_OK;
+}
+
+static void read_action(record_cursor_t *cursor, iris_action_t *output)
+{
+    output->device_id   = cursor_read_u16(cursor);
+    output->function_id = cursor_read_u16(cursor);
+    output->data        = cursor_read_u16(cursor);
+}
+
 // ── Pool population ───────────────────────────────────────────────────────────
 
-esp_err_t populate_device_pool(iris_reader_t reader, uint16_t device_count, iris_section_index_t *device_section_index, iris_config_t *output)
+esp_err_t populate_device_pool(iris_reader_t reader, iris_section_index_t *device_section_index, iris_config_t *output)
 {
+    uint16_t device_count = device_section_index->entry_count;
+
     if (device_count == 0) {
         return ESP_OK;
     }
@@ -82,40 +136,68 @@ esp_err_t populate_device_pool(iris_reader_t reader, uint16_t device_count, iris
     output->device_count = device_count;
 
     for (uint16_t device_pool_index = 0; device_pool_index < device_count; device_pool_index++) {
-        iris_index_entry_t *index_entry  = &device_section_index->entries[device_pool_index];
-        uint8_t            *record_bytes = malloc(index_entry->data_length);
-
-        if (!record_bytes) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        esp_err_t error = reader.read(reader.context, index_entry->data_offset, record_bytes, index_entry->data_length);
+        uint8_t *record_bytes;
+        const iris_index_entry_t *index_entry = &device_section_index->entries[device_pool_index];
+        esp_err_t error = read_record(reader, index_entry, &record_bytes);
 
         if (error != ESP_OK) {
-            free(record_bytes);
             return error;
         }
 
+        record_cursor_t cursor = cursor_create(record_bytes, index_entry->data_length);
         iris_device_t *parsed_device = &output->device_pool[device_pool_index];
-        parsed_device->id                    = read_u16_le(record_bytes);
-        parsed_device->type                  = (iris_device_type_t)record_bytes[2];
-        parsed_device->power_mode            = (iris_power_mode_t)record_bytes[3];
-        parsed_device->power_on_function_id  = read_u16_le(record_bytes + 4);
-        parsed_device->power_off_function_id = read_u16_le(record_bytes + 6);
-        parsed_device->name                  = heap_copy_string(record_bytes + 8, index_entry->data_length - 8);
 
+        parsed_device->id                    = cursor_read_u16(&cursor);
+        parsed_device->type                  = (iris_device_type_t)cursor_read_u8(&cursor);
+        parsed_device->power_mode            = (iris_power_mode_t)cursor_read_u8(&cursor);
+        parsed_device->power_on_function_id  = cursor_read_u16(&cursor);
+        parsed_device->power_off_function_id = cursor_read_u16(&cursor);
+        parsed_device->name                  = cursor_read_string(&cursor);
+
+        error = finish_record(&cursor, parsed_device->name == NULL, "device", index_entry->id);
         free(record_bytes);
 
-        if (!parsed_device->name) {
-            return ESP_ERR_NO_MEM;
+        if (error != ESP_OK) {
+            return error;
         }
     }
 
     return ESP_OK;
 }
 
-esp_err_t populate_function_pool(iris_reader_t reader, uint16_t function_count, iris_config_t *output)
+static esp_err_t parse_function_data(record_cursor_t *cursor, iris_function_t *parsed_function, bool *allocation_failed)
 {
+    if (parsed_function->device_type == IRIS_DEVICE_TYPE_REST) {
+        parsed_function->data.rest.method = cursor_read_u8(cursor);
+        parsed_function->data.rest.url    = cursor_read_string(cursor);
+        char *body                        = cursor_read_string(cursor);
+
+        *allocation_failed = parsed_function->data.rest.url == NULL || body == NULL;
+
+        if (body && body[0] == '\0') {
+            free(body);
+            body = NULL;
+        }
+
+        parsed_function->data.rest.body = body;
+        return ESP_OK;
+    }
+
+    if (parsed_function->device_type == IRIS_DEVICE_TYPE_IR) {
+        parsed_function->data.ir.protocol = cursor_read_u8(cursor);
+        parsed_function->data.ir.code     = cursor_read_u64(cursor);
+        return ESP_OK;
+    }
+
+    // Other device types carry data this firmware cannot interpret yet; the
+    // function still loads so the rest of the config remains usable.
+    return ESP_OK;
+}
+
+esp_err_t populate_function_pool(iris_reader_t reader, iris_config_t *output)
+{
+    uint16_t function_count = output->function_section_index.entry_count;
+
     if (function_count == 0) {
         return ESP_OK;
     }
@@ -129,87 +211,44 @@ esp_err_t populate_function_pool(iris_reader_t reader, uint16_t function_count, 
     output->function_count = function_count;
 
     for (uint16_t function_pool_index = 0; function_pool_index < function_count; function_pool_index++) {
-        iris_index_entry_t *index_entry  = &output->function_section_index.entries[function_pool_index];
-        uint8_t            *record_bytes = malloc(index_entry->data_length);
-
-        if (!record_bytes) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        esp_err_t error = reader.read(reader.context, index_entry->data_offset, record_bytes, index_entry->data_length);
+        uint8_t *record_bytes;
+        const iris_index_entry_t *index_entry = &output->function_section_index.entries[function_pool_index];
+        esp_err_t error = read_record(reader, index_entry, &record_bytes);
 
         if (error != ESP_OK) {
-            free(record_bytes);
             return error;
         }
 
+        record_cursor_t cursor = cursor_create(record_bytes, index_entry->data_length);
         iris_function_t *parsed_function = &output->function_pool[function_pool_index];
-        parsed_function->id        = read_u16_le(record_bytes);
-        parsed_function->device_id = read_u16_le(record_bytes + 2);
 
-        size_t name_length = strnlen((const char *)record_bytes + 4, index_entry->data_length - 4);
-        parsed_function->name = malloc(name_length + 1);
-
-        if (!parsed_function->name) {
-            free(record_bytes);
-            return ESP_ERR_NO_MEM;
-        }
-
-        memcpy(parsed_function->name, record_bytes + 4, name_length);
-        parsed_function->name[name_length] = '\0';
+        parsed_function->id        = cursor_read_u16(&cursor);
+        parsed_function->device_id = cursor_read_u16(&cursor);
+        parsed_function->name      = cursor_read_string(&cursor);
 
         // Device type is duplicated onto the function to allow dispatch without a second lookup.
         const iris_device_t *device = iris_config_get_device(output, parsed_function->device_id);
         parsed_function->device_type = device ? device->type : IRIS_DEVICE_TYPE_IR;
 
-        uint8_t *function_data  = record_bytes + 4 + name_length + 1;
-        size_t   data_remaining = index_entry->data_length - (4 + name_length + 1);
+        bool allocation_failed = parsed_function->name == NULL;
+        bool data_allocation_failed = false;
+        parse_function_data(&cursor, parsed_function, &data_allocation_failed);
 
-        if (parsed_function->device_type == IRIS_DEVICE_TYPE_REST && data_remaining > 0) {
-            parsed_function->data.rest.method = function_data[0];
-
-            size_t url_length = strnlen((const char *)function_data + 1, data_remaining - 1);
-            parsed_function->data.rest.url = malloc(url_length + 1);
-
-            if (!parsed_function->data.rest.url) {
-                free(record_bytes);
-                return ESP_ERR_NO_MEM;
-            }
-
-            memcpy(parsed_function->data.rest.url, function_data + 1, url_length);
-            parsed_function->data.rest.url[url_length] = '\0';
-
-            size_t body_offset = 1 + url_length + 1;
-
-            if (body_offset < data_remaining) {
-                size_t body_length = strnlen((const char *)function_data + body_offset, data_remaining - body_offset);
-
-                if (body_length > 0) {
-                    parsed_function->data.rest.body = malloc(body_length + 1);
-
-                    if (!parsed_function->data.rest.body) {
-                        free(record_bytes);
-                        return ESP_ERR_NO_MEM;
-                    }
-
-                    memcpy(parsed_function->data.rest.body, function_data + body_offset, body_length);
-                    parsed_function->data.rest.body[body_length] = '\0';
-                }
-            }
-        } else if (data_remaining >= 9) {
-            // IR data blob: 1 byte protocol + 8 bytes little-endian code.
-            parsed_function->data.ir.protocol = function_data[0];
-            parsed_function->data.ir.code     = read_u64_le(function_data + 1);
-        }
-
+        error = finish_record(&cursor, allocation_failed || data_allocation_failed, "function", index_entry->id);
         free(record_bytes);
+
+        if (error != ESP_OK) {
+            return error;
+        }
     }
 
     return ESP_OK;
 }
 
-esp_err_t populate_sequence_pool(iris_reader_t reader, uint16_t sequence_count, iris_config_t *output)
+esp_err_t populate_sequence_pool(iris_reader_t reader, iris_config_t *output)
 {
+    uint16_t sequence_count = output->sequence_section_index.entry_count;
+
     if (sequence_count == 0) {
         return ESP_OK;
     }
@@ -223,48 +262,119 @@ esp_err_t populate_sequence_pool(iris_reader_t reader, uint16_t sequence_count, 
     output->sequence_count = sequence_count;
 
     for (uint16_t sequence_pool_index = 0; sequence_pool_index < sequence_count; sequence_pool_index++) {
-        iris_index_entry_t *index_entry  = &output->sequence_section_index.entries[sequence_pool_index];
-        uint8_t            *record_bytes = malloc(index_entry->data_length);
-
-        if (!record_bytes) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        esp_err_t error = reader.read(reader.context, index_entry->data_offset, record_bytes, index_entry->data_length);
+        uint8_t *record_bytes;
+        const iris_index_entry_t *index_entry = &output->sequence_section_index.entries[sequence_pool_index];
+        esp_err_t error = read_record(reader, index_entry, &record_bytes);
 
         if (error != ESP_OK) {
-            free(record_bytes);
             return error;
         }
 
+        record_cursor_t cursor = cursor_create(record_bytes, index_entry->data_length);
         iris_sequence_t *parsed_sequence = &output->sequence_pool[sequence_pool_index];
-        parsed_sequence->id           = read_u16_le(record_bytes);
-        parsed_sequence->action_count = record_bytes[2];
+        bool allocation_failed = false;
 
-        if (parsed_sequence->action_count > 0) {
-            parsed_sequence->actions = malloc(parsed_sequence->action_count * sizeof(iris_action_t));
+        parsed_sequence->id           = cursor_read_u16(&cursor);
+        parsed_sequence->delay_ms     = cursor_read_u16(&cursor);
+        parsed_sequence->action_count = cursor_read_u8(&cursor);
 
-            if (!parsed_sequence->actions) {
-                free(record_bytes);
-                return ESP_ERR_NO_MEM;
-            }
+        if (parsed_sequence->action_count > 0 && !cursor.overflowed) {
+            parsed_sequence->actions = calloc(parsed_sequence->action_count, sizeof(iris_action_t));
+            allocation_failed = parsed_sequence->actions == NULL;
 
-            for (uint8_t action_index = 0; action_index < parsed_sequence->action_count; action_index++) {
-                uint8_t *action_pointer = record_bytes + 3 + action_index * 6;
-                parsed_sequence->actions[action_index].device_id   = read_u16_le(action_pointer);
-                parsed_sequence->actions[action_index].function_id = read_u16_le(action_pointer + 2);
-                parsed_sequence->actions[action_index].data        = read_u16_le(action_pointer + 4);
+            for (uint8_t action_index = 0; action_index < parsed_sequence->action_count && !allocation_failed; action_index++) {
+                read_action(&cursor, &parsed_sequence->actions[action_index]);
             }
         }
 
+        error = finish_record(&cursor, allocation_failed, "sequence", index_entry->id);
         free(record_bytes);
+
+        if (error != ESP_OK) {
+            return error;
+        }
     }
 
     return ESP_OK;
 }
 
-esp_err_t populate_state_pool(iris_reader_t reader, uint16_t state_count, iris_config_t *output)
+static bool parse_physical_buttons(record_cursor_t *cursor, iris_state_t *parsed_state)
 {
+    parsed_state->physical_button_count = cursor_read_u8(cursor);
+
+    if (parsed_state->physical_button_count == 0 || cursor->overflowed) {
+        return true;
+    }
+
+    parsed_state->physical_buttons = calloc(parsed_state->physical_button_count, sizeof(iris_physical_button_t));
+
+    if (!parsed_state->physical_buttons) {
+        return false;
+    }
+
+    for (uint8_t physical_button_index = 0; physical_button_index < parsed_state->physical_button_count; physical_button_index++) {
+        iris_physical_button_t *button = &parsed_state->physical_buttons[physical_button_index];
+        button->button_code     = cursor_read_u8(cursor);
+        button->assignment_type = (iris_assignment_type_t)cursor_read_u8(cursor);
+
+        if (button->assignment_type == IRIS_ASSIGN_SEQUENCE) {
+            button->sequence_id = cursor_read_u16(cursor);
+        } else if (button->assignment_type == IRIS_ASSIGN_ACTION) {
+            read_action(cursor, &button->action);
+        } else {
+            // Physical buttons are always assigned; an unknown type means the
+            // record layout is not what this firmware expects.
+            cursor->overflowed = true;
+            return true;
+        }
+    }
+
+    return true;
+}
+
+static bool parse_screen_buttons(record_cursor_t *cursor, iris_state_t *parsed_state)
+{
+    parsed_state->screen_button_count = cursor_read_u16(cursor);
+
+    if (parsed_state->screen_button_count == 0 || cursor->overflowed) {
+        return true;
+    }
+
+    parsed_state->screen_buttons = calloc(parsed_state->screen_button_count, sizeof(iris_screen_button_t));
+
+    if (!parsed_state->screen_buttons) {
+        return false;
+    }
+
+    for (uint16_t screen_button_index = 0; screen_button_index < parsed_state->screen_button_count; screen_button_index++) {
+        iris_screen_button_t *button = &parsed_state->screen_buttons[screen_button_index];
+
+        button->label = cursor_read_string(cursor);
+
+        if (!button->label) {
+            return cursor->overflowed;
+        }
+
+        button->icon_id         = cursor_read_u16(cursor);
+        button->assignment_type = (iris_assignment_type_t)cursor_read_u8(cursor);
+
+        if (button->assignment_type == IRIS_ASSIGN_SEQUENCE) {
+            button->sequence_id = cursor_read_u16(cursor);
+        } else if (button->assignment_type == IRIS_ASSIGN_ACTION) {
+            read_action(cursor, &button->action);
+        } else if (button->assignment_type != IRIS_ASSIGN_UNASSIGNED) {
+            cursor->overflowed = true;
+            return true;
+        }
+    }
+
+    return true;
+}
+
+esp_err_t populate_state_pool(iris_reader_t reader, iris_config_t *output)
+{
+    uint16_t state_count = output->state_section_index.entry_count;
+
     if (state_count == 0) {
         return ESP_OK;
     }
@@ -278,128 +388,51 @@ esp_err_t populate_state_pool(iris_reader_t reader, uint16_t state_count, iris_c
     output->state_count = state_count;
 
     for (uint16_t state_pool_index = 0; state_pool_index < state_count; state_pool_index++) {
-        iris_index_entry_t *index_entry  = &output->state_section_index.entries[state_pool_index];
-        uint8_t            *record_bytes = malloc(index_entry->data_length);
-
-        if (!record_bytes) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        esp_err_t error = reader.read(reader.context, index_entry->data_offset, record_bytes, index_entry->data_length);
+        uint8_t *record_bytes;
+        const iris_index_entry_t *index_entry = &output->state_section_index.entries[state_pool_index];
+        esp_err_t error = read_record(reader, index_entry, &record_bytes);
 
         if (error != ESP_OK) {
-            free(record_bytes);
             return error;
         }
 
-        iris_state_t *parsed_state  = &output->state_pool[state_pool_index];
-        uint8_t      *record_cursor = record_bytes;
+        record_cursor_t cursor = cursor_create(record_bytes, index_entry->data_length);
+        iris_state_t *parsed_state = &output->state_pool[state_pool_index];
+        bool allocation_failed = false;
 
-        parsed_state->id              = read_u16_le(record_cursor); record_cursor += 2;
-        parsed_state->state_type      = (iris_state_type_t)(*record_cursor++);
-        parsed_state->button_fallback = (*record_cursor++ != 0);
-        parsed_state->on_activate     = read_u16_le(record_cursor); record_cursor += 2;
-        parsed_state->on_deactivate   = read_u16_le(record_cursor); record_cursor += 2;
+        parsed_state->id              = cursor_read_u16(&cursor);
+        parsed_state->state_type      = (iris_state_type_t)cursor_read_u8(&cursor);
+        parsed_state->button_fallback = cursor_read_u8(&cursor) != 0;
+        parsed_state->on_activate     = cursor_read_u16(&cursor);
+        parsed_state->on_deactivate   = cursor_read_u16(&cursor);
+        parsed_state->name            = cursor_read_string(&cursor);
+        allocation_failed             = parsed_state->name == NULL;
 
-        size_t name_length = strnlen((const char *)record_cursor,
-                                     (size_t)(record_bytes + index_entry->data_length - record_cursor));
-        parsed_state->name = malloc(name_length + 1);
+        parsed_state->active_device_count = cursor_read_u16(&cursor);
 
-        if (!parsed_state->name) {
-            free(record_bytes);
-            return ESP_ERR_NO_MEM;
-        }
+        if (parsed_state->active_device_count > 0 && !cursor.overflowed && !allocation_failed) {
+            parsed_state->active_devices = calloc(parsed_state->active_device_count, sizeof(iris_device_id_t));
+            allocation_failed = parsed_state->active_devices == NULL;
 
-        memcpy(parsed_state->name, record_cursor, name_length);
-        parsed_state->name[name_length] = '\0';
-        record_cursor += name_length + 1;
-
-        parsed_state->active_device_count = read_u16_le(record_cursor);
-        record_cursor += 2;
-
-        if (parsed_state->active_device_count > 0) {
-            parsed_state->active_devices = malloc(parsed_state->active_device_count * sizeof(iris_device_id_t));
-
-            if (!parsed_state->active_devices) {
-                free(record_bytes);
-                return ESP_ERR_NO_MEM;
-            }
-
-            for (uint16_t active_device_index = 0; active_device_index < parsed_state->active_device_count; active_device_index++) {
-                parsed_state->active_devices[active_device_index] = read_u16_le(record_cursor);
-                record_cursor += 2;
+            for (uint16_t active_device_index = 0; active_device_index < parsed_state->active_device_count && !allocation_failed; active_device_index++) {
+                parsed_state->active_devices[active_device_index] = cursor_read_u16(&cursor);
             }
         }
 
-        parsed_state->physical_button_count = *record_cursor++;
-
-        if (parsed_state->physical_button_count > 0) {
-            parsed_state->physical_buttons = malloc(parsed_state->physical_button_count * sizeof(iris_physical_button_t));
-
-            if (!parsed_state->physical_buttons) {
-                free(record_bytes);
-                return ESP_ERR_NO_MEM;
-            }
-
-            for (uint8_t physical_button_index = 0; physical_button_index < parsed_state->physical_button_count; physical_button_index++) {
-                iris_physical_button_t *button = &parsed_state->physical_buttons[physical_button_index];
-                button->button_code     = *record_cursor++;
-                button->assignment_type = (iris_assignment_type_t)(*record_cursor++);
-
-                if (button->assignment_type == IRIS_ASSIGN_SEQUENCE) {
-                    button->sequence_id = read_u16_le(record_cursor);
-                    record_cursor += 2;
-                } else {
-                    button->action.device_id   = read_u16_le(record_cursor); record_cursor += 2;
-                    button->action.function_id = read_u16_le(record_cursor); record_cursor += 2;
-                    button->action.data        = read_u16_le(record_cursor); record_cursor += 2;
-                }
-            }
+        if (!allocation_failed) {
+            allocation_failed = !parse_physical_buttons(&cursor, parsed_state);
         }
 
-        parsed_state->screen_button_count = read_u16_le(record_cursor);
-        record_cursor += 2;
-
-        if (parsed_state->screen_button_count > 0) {
-            parsed_state->screen_buttons = malloc(parsed_state->screen_button_count * sizeof(iris_screen_button_t));
-
-            if (!parsed_state->screen_buttons) {
-                free(record_bytes);
-                return ESP_ERR_NO_MEM;
-            }
-
-            for (uint16_t screen_button_index = 0; screen_button_index < parsed_state->screen_button_count; screen_button_index++) {
-                iris_screen_button_t *button = &parsed_state->screen_buttons[screen_button_index];
-
-                size_t label_length = strnlen((const char *)record_cursor,
-                                              (size_t)(record_bytes + index_entry->data_length - record_cursor));
-                button->label = malloc(label_length + 1);
-
-                if (!button->label) {
-                    free(record_bytes);
-                    return ESP_ERR_NO_MEM;
-                }
-
-                memcpy(button->label, record_cursor, label_length);
-                button->label[label_length] = '\0';
-                record_cursor += label_length + 1;
-
-                button->icon_id         = read_u16_le(record_cursor); record_cursor += 2;
-                button->assignment_type = (iris_assignment_type_t)(*record_cursor++);
-
-                if (button->assignment_type == IRIS_ASSIGN_SEQUENCE) {
-                    button->sequence_id = read_u16_le(record_cursor);
-                    record_cursor += 2;
-                } else if (button->assignment_type == IRIS_ASSIGN_ACTION) {
-                    button->action.device_id   = read_u16_le(record_cursor); record_cursor += 2;
-                    button->action.function_id = read_u16_le(record_cursor); record_cursor += 2;
-                    button->action.data        = read_u16_le(record_cursor); record_cursor += 2;
-                }
-                // IRIS_ASSIGN_UNASSIGNED: no additional data follows.
-            }
+        if (!allocation_failed) {
+            allocation_failed = !parse_screen_buttons(&cursor, parsed_state);
         }
 
+        error = finish_record(&cursor, allocation_failed, "state", index_entry->id);
         free(record_bytes);
+
+        if (error != ESP_OK) {
+            return error;
+        }
     }
 
     return ESP_OK;

@@ -6,18 +6,28 @@ ESP-IDF C firmware for the OpenIRis ESP32 remote control. See [../../agents.md](
 
 - **Language:** C (C17)
 - **Framework:** ESP-IDF 5.x
-- **UI library:** LVGL (for the on-device display)
+- **UI library:** LVGL 9 via `esp_lvgl_port` (for the on-device display)
 - **Build system:** CMake via `idf.py`
 
 ## Project structure
 
 ```
-main/              Application entry point
+main/              Wiring and the event loop
 components/
-  config/          Binary config loader — reads the .iris config format
-  display/         LVGL + ILI9341 SPI display driver
+  types/           Shared C types and button codes
+  config/          Binary config loader (pure, host-tested)
+  runtime/         Navigation, sequences, power management (pure, host-tested)
+  ir/              IR protocol encoding (pure) + RMT transmitter
+  input/           Debounce (pure) + mux/encoder scanning
+  storage/         SD card + LittleFS
+  upload/          Serial upload protocol (pure) + UART task
+  display/         ILI9341 + esp_lvgl_port
   ui/              On-device UI built with LVGL
+  board/           Kconfig pin map
+test/host/         Host-side unit tests (`make` to run)
 ```
+
+Keep pure-logic components free of FreeRTOS and driver headers so they stay host-testable; reach hardware through callbacks supplied by `main`. Run `make -C test/host` after changing them. See [docs/firmware.md](../../docs/firmware.md) for the full design.
 
 ## Naming conventions
 
@@ -43,8 +53,8 @@ Follow standard C conventions with the ESP-IDF style:
 - Use `ESP_LOGI` / `ESP_LOGE` / `ESP_LOGW` for logging with a file-scope `TAG`.
 - Return `esp_err_t` from functions that can fail; check with `ESP_ERROR_CHECK` or explicit error handling at call sites.
 - Prefer static allocation or arena allocation over repeated `malloc`/`free` in hot paths.
-- String pointers inside `config_t` point into `string_blob` — do not free them independently.
-- Managed components live in `idf_component.yml`; add new ESP-IDF dependencies there, not as git submodules.
+- Strings inside loaded config records are owned by the config; never free them independently.
+- Managed components live in the `idf_component.yml` of the component that uses them; add new ESP-IDF dependencies there, not as git submodules.
 
 ## Comments
 

@@ -97,6 +97,7 @@ typedef struct {
 
 typedef struct {
     iris_sequence_id_t id;
+    uint16_t delay_ms;       // pause between consecutive actions
     uint8_t action_count;
     iris_action_t *actions;  // heap-allocated array
 } iris_sequence_t;
@@ -138,3 +139,20 @@ typedef struct {
     uint16_t screen_button_count;
     iris_screen_button_t *screen_buttons;     // heap-allocated array
 } iris_state_t;
+
+// ── Hardware wiring ───────────────────────────────────────────────────────────
+// Input addresses: 0x00–0x17 are mux inputs (mux_index << 3 | channel); the
+// encoder occupies fixed addresses directly after the last possible mux input.
+
+#define IRIS_MAX_MUX_COUNT               3
+#define IRIS_MUX_CHANNEL_COUNT           8   // 74HC151
+#define IRIS_INPUT_ADDRESS_ENCODER_PUSH  0x18
+#define IRIS_INPUT_ADDRESS_ENCODER_CW    0x19
+#define IRIS_INPUT_ADDRESS_ENCODER_CCW   0x1A
+#define IRIS_INPUT_ADDRESS_COUNT         0x1B
+
+typedef struct {
+    uint8_t mux_count;
+    bool active_high;                                     // false: a pressed button pulls the mux input low
+    uint8_t button_codes[IRIS_INPUT_ADDRESS_COUNT];       // indexed by input address; IRIS_BUTTON_NONE if unmapped
+} iris_hardware_t;

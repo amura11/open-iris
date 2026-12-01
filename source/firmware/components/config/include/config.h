@@ -1,7 +1,12 @@
 #pragma once
 
+#include <stddef.h>
 #include "iris_types.h"
+#include "button_codes.h"
 #include "esp_err.h"
+
+// Binary format version this firmware reads (the header's version byte).
+#define IRIS_CONFIG_FORMAT_VERSION 0x06
 
 // ── Abstract I/O ─────────────────────────────────────────────────────────────
 
@@ -29,15 +34,14 @@ void iris_config_free(iris_config_t *config);
 
 // ── Getters — NULL means not found ───────────────────────────────────────────
 
-const iris_state_t *iris_config_get_root_state(iris_config_t *config);
-const iris_device_t *iris_config_get_device(iris_config_t *config, iris_device_id_t id);
-const iris_function_t *iris_config_get_function(iris_config_t *config, iris_function_id_t id);
-const iris_sequence_t *iris_config_get_sequence(iris_config_t *config, iris_sequence_id_t id);
-const iris_state_t *iris_config_get_state(iris_config_t *config, iris_state_id_t id);
+const iris_state_t *iris_config_get_root_state(const iris_config_t *config);
+const iris_device_t *iris_config_get_device(const iris_config_t *config, iris_device_id_t id);
+const iris_function_t *iris_config_get_function(const iris_config_t *config, iris_function_id_t id);
+const iris_sequence_t *iris_config_get_sequence(const iris_config_t *config, iris_sequence_id_t id);
+const iris_state_t *iris_config_get_state(const iris_config_t *config, iris_state_id_t id);
 
-// ── Action execution ──────────────────────────────────────────────────────────
+// NULL when the file carries no hardware section.
+const iris_hardware_t *iris_config_get_hardware(const iris_config_t *config);
 
-esp_err_t iris_run_action(iris_config_t *config, const iris_action_t *action);
-esp_err_t iris_run_sequence(iris_config_t *config, iris_sequence_id_t sequence_id);
-esp_err_t iris_run_physical_button(iris_config_t *config, const iris_physical_button_t *button);
-esp_err_t iris_run_screen_button(iris_config_t *config, const iris_screen_button_t *button);
+uint16_t iris_config_get_device_count(const iris_config_t *config);
+const iris_device_t *iris_config_get_device_at(const iris_config_t *config, uint16_t device_index);

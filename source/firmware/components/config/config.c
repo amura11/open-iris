@@ -52,7 +52,8 @@ static esp_err_t read_manifest(iris_reader_t reader, uint16_t *section_count_out
 
     uint16_t section_count = read_u16_le(section_count_bytes);
 
-    manifest_section_t *sections = malloc(section_count * sizeof(manifest_section_t));
+    // Always allocate at least one entry so malloc(0) cannot masquerade as out-of-memory.
+    manifest_section_t *sections = malloc((section_count > 0 ? section_count : 1) * sizeof(manifest_section_t));
 
     if (!sections) {
         return ESP_ERR_NO_MEM;
@@ -88,43 +89,34 @@ static esp_err_t load_section_indexes(iris_reader_t reader,
                                       uint16_t section_count,
                                       const manifest_section_t *sections,
                                       iris_config_t *output,
-                                      iris_section_index_t *device_section_index_output,
-                                      uint16_t *device_count_output,
-                                      uint16_t *function_count_output,
-                                      uint16_t *sequence_count_output,
-                                      uint16_t *state_count_output)
+                                      iris_section_index_t *device_section_index_output)
 {
-    *device_count_output   = 0;
-    *function_count_output = 0;
-    *sequence_count_output = 0;
-    *state_count_output    = 0;
-
     for (uint16_t section_index = 0; section_index < section_count; section_index++) {
         const manifest_section_t *section_entry = &sections[section_index];
         esp_err_t error = ESP_OK;
 
         switch (section_entry->type_tag) {
             case TAG_DEVICES:
-                *device_count_output = section_entry->record_count;
                 error = load_section_index(reader, section_entry->index_offset, section_entry->record_count, device_section_index_output);
                 break;
             case TAG_FUNCTIONS:
-                *function_count_output = section_entry->record_count;
                 error = load_section_index(reader, section_entry->index_offset, section_entry->record_count, &output->function_section_index);
                 break;
             case TAG_SEQS:
-                *sequence_count_output = section_entry->record_count;
                 error = load_section_index(reader, section_entry->index_offset, section_entry->record_count, &output->sequence_section_index);
                 break;
             case TAG_STATES:
-                *state_count_output = section_entry->record_count;
                 error = load_section_index(reader, section_entry->index_offset, section_entry->record_count, &output->state_section_index);
                 break;
             case TAG_DATA_BLOCKS:
                 error = load_section_index(reader, section_entry->index_offset, section_entry->record_count, &output->data_blocks_section_index);
                 break;
+            case TAG_HARDWARE:
+                error = parse_hardware_section(reader, section_entry->data_offset, section_entry->record_count, &output->hardware);
+                output->has_hardware = (error == ESP_OK);
+                break;
             default:
-                break;  // unknown section types are silently skipped
+                break;  // unknown section types (including configurator metadata) are skipped
         }
 
         if (error != ESP_OK) {
@@ -182,13 +174,8 @@ esp_err_t iris_config_load(iris_reader_t reader, iris_config_t **out_config)
     }
 
     iris_section_index_t device_section_index = {0};
-    uint16_t device_count   = 0;
-    uint16_t function_count = 0;
-    uint16_t sequence_count = 0;
-    uint16_t state_count    = 0;
 
-    error = load_section_indexes(reader, section_count, manifest_sections, config,
-                                 &device_section_index, &device_count, &function_count, &sequence_count, &state_count);
+    error = load_section_indexes(reader, section_count, manifest_sections, config, &device_section_index);
     free(manifest_sections);
 
     if (error != ESP_OK) {
@@ -198,7 +185,7 @@ esp_err_t iris_config_load(iris_reader_t reader, iris_config_t **out_config)
     }
 
     // Devices must be populated before functions — function parsing needs device type.
-    error = populate_device_pool(reader, device_count, &device_section_index, config);
+    error = populate_device_pool(reader, &device_section_index, config);
     free_section_index(&device_section_index);
 
     if (error != ESP_OK) {
@@ -206,29 +193,36 @@ esp_err_t iris_config_load(iris_reader_t reader, iris_config_t **out_config)
         return error;
     }
 
-    error = populate_function_pool(reader, function_count, config);
+    error = populate_function_pool(reader, config);
 
     if (error != ESP_OK) {
         iris_config_free(config);
         return error;
     }
 
-    error = populate_sequence_pool(reader, sequence_count, config);
+    error = populate_sequence_pool(reader, config);
 
     if (error != ESP_OK) {
         iris_config_free(config);
         return error;
     }
 
-    error = populate_state_pool(reader, state_count, config);
+    error = populate_state_pool(reader, config);
 
     if (error != ESP_OK) {
         iris_config_free(config);
         return error;
     }
 
-    ESP_LOGI(TAG, "loaded: %u devices, %u functions, %u sequences, %u states",
-             config->device_count, config->function_count, config->sequence_count, config->state_count);
+    if (!iris_config_get_root_state(config)) {
+        ESP_LOGE(TAG, "root state %u not found", config->root_state_id);
+        iris_config_free(config);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    ESP_LOGI(TAG, "loaded: %u devices, %u functions, %u sequences, %u states, hardware %s",
+             config->device_count, config->function_count, config->sequence_count, config->state_count,
+             config->has_hardware ? "present" : "absent");
 
     *out_config = config;
     return ESP_OK;
@@ -250,12 +244,12 @@ esp_err_t iris_config_load_buffer(const uint8_t *buffer, size_t buffer_length, i
 
 // ── Getters ───────────────────────────────────────────────────────────────────
 
-const iris_state_t *iris_config_get_root_state(iris_config_t *config)
+const iris_state_t *iris_config_get_root_state(const iris_config_t *config)
 {
     return iris_config_get_state(config, config->root_state_id);
 }
 
-const iris_device_t *iris_config_get_device(iris_config_t *config, iris_device_id_t id)
+const iris_device_t *iris_config_get_device(const iris_config_t *config, iris_device_id_t id)
 {
     for (uint16_t device_index = 0; device_index < config->device_count; device_index++) {
         if (config->device_pool[device_index].id == id) {
@@ -266,7 +260,7 @@ const iris_device_t *iris_config_get_device(iris_config_t *config, iris_device_i
     return NULL;
 }
 
-const iris_function_t *iris_config_get_function(iris_config_t *config, iris_function_id_t id)
+const iris_function_t *iris_config_get_function(const iris_config_t *config, iris_function_id_t id)
 {
     for (uint16_t function_index = 0; function_index < config->function_count; function_index++) {
         if (config->function_pool[function_index].id == id) {
@@ -277,7 +271,7 @@ const iris_function_t *iris_config_get_function(iris_config_t *config, iris_func
     return NULL;
 }
 
-const iris_sequence_t *iris_config_get_sequence(iris_config_t *config, iris_sequence_id_t id)
+const iris_sequence_t *iris_config_get_sequence(const iris_config_t *config, iris_sequence_id_t id)
 {
     for (uint16_t sequence_index = 0; sequence_index < config->sequence_count; sequence_index++) {
         if (config->sequence_pool[sequence_index].id == id) {
@@ -288,7 +282,7 @@ const iris_sequence_t *iris_config_get_sequence(iris_config_t *config, iris_sequ
     return NULL;
 }
 
-const iris_state_t *iris_config_get_state(iris_config_t *config, iris_state_id_t id)
+const iris_state_t *iris_config_get_state(const iris_config_t *config, iris_state_id_t id)
 {
     for (uint16_t state_index = 0; state_index < config->state_count; state_index++) {
         if (config->state_pool[state_index].id == id) {
@@ -297,4 +291,23 @@ const iris_state_t *iris_config_get_state(iris_config_t *config, iris_state_id_t
     }
 
     return NULL;
+}
+
+const iris_hardware_t *iris_config_get_hardware(const iris_config_t *config)
+{
+    return config->has_hardware ? &config->hardware : NULL;
+}
+
+uint16_t iris_config_get_device_count(const iris_config_t *config)
+{
+    return config->device_count;
+}
+
+const iris_device_t *iris_config_get_device_at(const iris_config_t *config, uint16_t device_index)
+{
+    if (device_index >= config->device_count) {
+        return NULL;
+    }
+
+    return &config->device_pool[device_index];
 }

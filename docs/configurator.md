@@ -1,6 +1,6 @@
 # Configurator
 
-The configurator is a Svelte 5 web application that lets users build a remote config visually and export it as `remote.bin` for the device.
+The configurator is a Svelte 5 web application that lets users build a remote config visually, then export it as `remote.bin` or send it straight to a remote over USB.
 
 ## Status
 
@@ -12,14 +12,16 @@ The configurator is a Svelte 5 web application that lets users build a remote co
 | State selector (switch between states) | Built |
 | Export `remote.bin` | Built |
 | Import `remote.bin` | Built |
-| Button action assignment | Deferred |
+| Button action assignment | Built |
+| Layout `[hardware]` table → hardware section in `remote.bin` | Built |
+| Send to remote over USB (Web Serial) | Built |
 | Layout switcher UI | Deferred |
 
 ## Tech Stack
 
 - **Framework:** Svelte 5 (runes mode — `$state`, `$derived`, `$props`)
 - **Language:** TypeScript (strict)
-- **Components:** Shoelace
+- **Components:** Skeleton v4 + Tailwind CSS v4
 - **Build:** Vite 6
 - **TOML parser:** smol-toml
 
@@ -77,9 +79,23 @@ colorDisplay = true
 svgElementId = "btn-vol-up"
 buttonCode   = "VOL_UP"
 friendlyName = "Volume Up"
+
+[hardware]
+muxCount   = 3        # 74HC151 muxes fitted, 0–3
+activeHigh = false    # true if a pressed button drives the mux input high
+
+[[hardware.inputs]]
+input  = "mux1.3"     # mux<index>.<channel>, or encoder.push / encoder.cw / encoder.ccw
+button = "VOL_UP"
+
+[[hardware.inputs]]
+input  = "encoder.cw"
+button = "MENU_DOWN"
 ```
 
-The `svgElementId` values in `[screen]` and `[[buttons]]` must match `id` attributes in the embedded SVG — that is the entire contract between the two halves. The Vite `layoutsPlugin` serves `layouts/` under `/layouts/` in dev and copies it to `dist/layouts/` on build.
+The `svgElementId` values in `[screen]` and `[[buttons]]` must match `id` attributes in the embedded SVG — that is the entire contract between the two halves.
+
+The `[hardware]` table describes the wiring of this hardware variant. It is validated when the layout loads (`layout/hardware-utils.ts`) and written into every exported `remote.bin` as the hardware section, so one firmware build serves every variant. Menu buttons (`MENU_*`) belong only here: they drive the on-device screen and never appear in `[[buttons]]`. See [config-data-model.md](config-data-model.md#hardware-section-0x06) for the binary form. The Vite `layoutsPlugin` serves `layouts/` under `/layouts/` in dev and copies it to `dist/layouts/` on build.
 
 `app-config.json` lists available layouts and which is default:
 
@@ -122,11 +138,14 @@ export type Selection =
 
 ## Serialization
 
-**Export (`writer.ts`):** `serialize(config)` builds the binary in a single pass — string blob first, then item records, then state records (variable length due to inline item ID lists), then the manifest with computed absolute offsets, then the header. `downloadBin(config)` calls `serialize` and triggers a browser download.
+`ImportExportService` (`services/import-export-service.ts`) owns the binary format described in [config-data-model.md](config-data-model.md). `serialize(wireConfig)` writes every section with its resource index, then the manifest and header. `deserialize(bytes)` rejects anything but the current version and rebuilds a `WireConfig`. `wire-config-utils.ts` converts between the store's model and the wire model. When exporting, the store adds the current layout's hardware table. Import errors are shown as a dismissible toast.
 
-**Import (`reader.ts`):** `deserialize(bytes)` validates magic + version (rejects v0x01), reads the manifest to locate each block, parses State and Item records, resolves string offsets into JS strings, and returns a `RemoteConfig`. Import errors are shown as a dismissable toast in the UI.
+## Send to Remote
+
+**Send to remote** in the header serializes the config and pushes it over USB serial using the Web Serial API (Chrome and Edge). `RemoteLinkService` (`services/remote-link-service.ts`) opens the port at 115200 baud with DTR/RTS released so the ESP32 is not reset into its bootloader. It pings until the firmware answers, refuses firmware that reads a different format version, then sends `IRIS PUT <length> <crc32>`, streams the bytes and waits for `IRIS OK`. The pure protocol parts (reply parsing, line splitting, CRC-32) live in `utils/remote-protocol.ts`. Progress and errors appear in a toast. See [firmware.md](firmware.md#upload) for the device side.
+
+The firmware host tests read a fixture written by this serializer: `npm run fixture:firmware` regenerates `source/firmware/test/host/fixtures/remote.bin` from `scripts/firmware-config.fixture.ts`.
 
 ## Deferred
 
-- Button action assignment (ButtonInspector shows the button code; assignment not yet implemented)
 - Layout switcher UI (app-config.json supports multiple layouts; picker not built)

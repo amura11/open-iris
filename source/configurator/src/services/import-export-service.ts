@@ -1,9 +1,10 @@
-import type { WireConfig, WireState, WireDevice, WireDeviceFunction, WireSequence, WireMetadata, WireIdCounters, WireJsonObject } from '@model/wire-types.ts';
+import type { WireConfig, WireState, WireDevice, WireDeviceFunction, WireSequence, WireHardware, WireMetadata, WireIdCounters, WireJsonObject } from '@model/wire-types.ts';
 import type { StateType, DeviceType, DevicePowerMode, StateId, SequenceId, DeviceId } from '@model/configurator-types.ts';
 import type { ButtonCode } from '@model/button-codes.ts';
 import {
     MAGIC, VERSION,
-    TYPE_STATES, TYPE_SEQS, TYPE_DEVICES, TYPE_FUNCTIONS, TYPE_DATA_BLOCKS, TYPE_METADATA,
+    TYPE_STATES, TYPE_SEQS, TYPE_DEVICES, TYPE_FUNCTIONS, TYPE_DATA_BLOCKS, TYPE_HARDWARE, TYPE_METADATA,
+    HARDWARE_FORMAT_VERSION, HARDWARE_FLAG_ACTIVE_HIGH,
     HEADER_SIZE, MANIFEST_ENTRY_SIZE, INDEX_ENTRY_SIZE,
     IRIS_NO_ID, ICON_ID_NONE, METADATA_VERSION,
     IR_PROTOCOL_BYTE, BUTTON_CODE_BYTE, STATE_TYPE_BYTE,
@@ -82,9 +83,10 @@ function serializeAction(action: WireSequence['actions'][number]): Uint8Array {
 
 function serializeSequenceRecord(seq: WireSequence): Uint8Array {
     const parts: Uint8Array[] = [];
-    const header = new Uint8Array(3);
+    const header = new Uint8Array(5);
     writeU16(header, 0, seq.id);
-    header[2] = seq.actions.length;
+    writeU16(header, 2, Math.min(Math.max(0, Math.round(seq.delayMs)), 0xFFFF));
+    header[4] = seq.actions.length;
     parts.push(header);
 
     for (const action of seq.actions) {
@@ -208,6 +210,21 @@ function serializeStateRecord(state: WireState): Uint8Array {
     }
 
     return concat(parts);
+}
+
+function serializeHardware(hardware: WireHardware): Uint8Array {
+    const buf = new Uint8Array(4 + hardware.inputs.length * 2);
+    buf[0] = HARDWARE_FORMAT_VERSION;
+    buf[1] = hardware.muxCount;
+    buf[2] = hardware.activeHigh ? HARDWARE_FLAG_ACTIVE_HIGH : 0x00;
+    buf[3] = hardware.inputs.length;
+
+    hardware.inputs.forEach((input, i) => {
+        buf[4 + i * 2]     = input.inputAddress;
+        buf[4 + i * 2 + 1] = BUTTON_CODE_BYTE[input.buttonCode];
+    });
+
+    return buf;
 }
 
 async function compressMetadata(metadata: WireMetadata): Promise<Uint8Array> {
@@ -338,6 +355,7 @@ function parseFunctionRecord(bytes: Uint8Array, entry: IndexEntry, devices: Wire
 function parseSequenceRecord(bytes: Uint8Array, entry: IndexEntry): WireSequence {
     let p = entry.dataOffset;
     const id          = readU16(bytes, p); p += 2;
+    const delayMs     = readU16(bytes, p); p += 2;
     const actionCount = bytes[p++];
 
     const actions: WireSequence['actions'] = [];
@@ -349,7 +367,29 @@ function parseSequenceRecord(bytes: Uint8Array, entry: IndexEntry): WireSequence
         actions.push({ deviceId, functionId, data });
     }
 
-    return { id, actions };
+    return { id, delayMs, actions };
+}
+
+function parseHardware(bytes: Uint8Array, dataOffset: number, byteLength: number): WireHardware | null {
+    if (byteLength < 4 || bytes[dataOffset] !== HARDWARE_FORMAT_VERSION) {
+        return null;
+    }
+
+    const muxCount     = bytes[dataOffset + 1];
+    const flags        = bytes[dataOffset + 2];
+    const mappingCount = bytes[dataOffset + 3];
+    const inputs: WireHardware['inputs'] = [];
+
+    for (let i = 0; i < mappingCount; i++) {
+        const inputAddress = bytes[dataOffset + 4 + i * 2];
+        const buttonCode   = BYTE_TO_BUTTON_CODE[bytes[dataOffset + 4 + i * 2 + 1]];
+
+        if (buttonCode !== undefined) {
+            inputs.push({ inputAddress, buttonCode });
+        }
+    }
+
+    return { muxCount, activeHigh: (flags & HARDWARE_FLAG_ACTIVE_HIGH) !== 0, inputs };
 }
 
 function parseStateRecord(bytes: Uint8Array, entry: IndexEntry, nextScreenButtonId: MutableCounter): WireState {
@@ -479,7 +519,8 @@ async function decompressMetadata(bytes: Uint8Array, dataOffset: number, byteLen
 // ── Public API ────────────────────────────────────────────────────────────────
 
 async function serializeConfig(config: WireConfig): Promise<Uint8Array> {
-    const sectionCount = 6;
+    const hardwareBytes = config.hardware ? serializeHardware(config.hardware) : null;
+    const sectionCount  = hardwareBytes ? 7 : 6;
     const manifestSize = 2 + sectionCount * MANIFEST_ENTRY_SIZE;
 
     const stateRecords:     IndexedRecord[] = config.states.map(s => ({ id: s.id, data: serializeStateRecord(s) }));
@@ -509,7 +550,8 @@ async function serializeConfig(config: WireConfig): Promise<Uint8Array> {
     const dataBlockIndexOffset = fnIndexOffset        + fnIndex.length        + fnData.length;
     const { index: dataBlockIndex, data: dataBlockData } = buildIndex(dataBlockRecords, dataBlockIndexOffset);
 
-    const metadataOffset       = dataBlockIndexOffset + dataBlockIndex.length + dataBlockData.length;
+    const hardwareOffset       = dataBlockIndexOffset + dataBlockIndex.length + dataBlockData.length;
+    const metadataOffset       = hardwareOffset       + (hardwareBytes?.length ?? 0);
 
     const header = new Uint8Array(HEADER_SIZE);
     header.set(MAGIC);
@@ -550,6 +592,14 @@ async function serializeConfig(config: WireConfig): Promise<Uint8Array> {
     writeU32(manifest, manifestEntry + 7, 0);
     manifestEntry += MANIFEST_ENTRY_SIZE;
 
+    if (hardwareBytes) {
+        manifest[manifestEntry] = TYPE_HARDWARE;
+        writeU16(manifest, manifestEntry + 1, hardwareBytes.length);
+        writeU32(manifest, manifestEntry + 3, 0);
+        writeU32(manifest, manifestEntry + 7, hardwareOffset);
+        manifestEntry += MANIFEST_ENTRY_SIZE;
+    }
+
     manifest[manifestEntry] = TYPE_METADATA;
     writeU16(manifest, manifestEntry + 1, metadataBytes.length);
     writeU32(manifest, manifestEntry + 3, 0);
@@ -562,6 +612,7 @@ async function serializeConfig(config: WireConfig): Promise<Uint8Array> {
         deviceIndex, deviceData,
         fnIndex,    fnData,
         dataBlockIndex, dataBlockData,
+        hardwareBytes ?? new Uint8Array(0),
         metadataBytes,
     ]);
 }
@@ -586,6 +637,7 @@ async function deserializeConfig(bytes: Uint8Array): Promise<WireConfig> {
     let functionsSection:  IndexedSectionManifest  | null = null;
     let dataBlocksSection: IndexedSectionManifest  | null = null;
     let metadataSection:   MetadataSectionManifest | null = null;
+    let hardwareSection:   MetadataSectionManifest | null = null;
 
     let pos = 9;
 
@@ -601,6 +653,7 @@ async function deserializeConfig(bytes: Uint8Array): Promise<WireConfig> {
         else if (typeTag === TYPE_DEVICES)     { devicesSection    = { count, indexOffset }; }
         else if (typeTag === TYPE_FUNCTIONS)   { functionsSection  = { count, indexOffset }; }
         else if (typeTag === TYPE_DATA_BLOCKS) { dataBlocksSection = { count, indexOffset }; }
+        else if (typeTag === TYPE_HARDWARE)    { hardwareSection   = { byteLength: count, dataOffset }; }
         else if (typeTag === TYPE_METADATA)    { metadataSection   = { byteLength: count, dataOffset }; }
     }
 
@@ -676,6 +729,7 @@ async function deserializeConfig(bytes: Uint8Array): Promise<WireConfig> {
         devices:    wireDevices,
         functions:  wireFunctions,
         dataBlocks: wireDataBlocks,
+        hardware:   hardwareSection ? parseHardware(bytes, hardwareSection.dataOffset, hardwareSection.byteLength) : null,
         metadata,
     };
 }

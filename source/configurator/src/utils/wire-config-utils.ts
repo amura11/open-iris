@@ -3,7 +3,7 @@ import { ButtonCode } from '@model/button-codes.ts';
 import type {
     WireConfig, WireIdCounters, WireDevice, WireDeviceFunction,
     WireDeviceMetadata, WireFunctionMetadata, WireSequence,
-    WireSequenceMetadata, WireState, WireJsonObject,
+    WireSequenceMetadata, WireState, WireJsonObject, WireHardware,
 } from '@model/wire-types.ts';
 import {
     SYSTEM_DEVICE_ID, SYSTEM_FN_NAVIGATE, SYSTEM_FN_PAUSE, SYSTEM_FN_POWER_OFF_ACTIVE, IRIS_NO_ID,
@@ -95,6 +95,7 @@ export function buildWireConfig(
     states: State[],
     rootStateId: StateId,
     idCounters: WireIdCounters,
+    hardware: WireHardware | null = null,
 ): WireConfig {
     const wireDevices: WireDevice[] = devices.map(device => ({
         id:                 device.id,
@@ -129,16 +130,13 @@ export function buildWireConfig(
 
     const wireSequences: WireSequence[] = sequences.map(sequence => ({
         id:      sequence.id,
+        delayMs: sequence.delayMs,
         actions: sequence.steps.map(stepToWireAction),
     }));
 
     const wireSequenceMetadata: WireSequenceMetadata[] = sequences
-        .filter(sequence => sequence.name !== undefined || sequence.delayMs !== 200)
-        .map(sequence => ({
-            sequenceId: sequence.id,
-            ...(sequence.name !== undefined ? { name: sequence.name }     : {}),
-            ...(sequence.delayMs !== 200    ? { delayMs: sequence.delayMs } : {}),
-        }));
+        .filter(sequence => sequence.name !== undefined)
+        .map(sequence => ({ sequenceId: sequence.id, name: sequence.name }));
 
     const wireStates: WireState[] = states.map(state => ({
         id:              state.id,
@@ -166,6 +164,7 @@ export function buildWireConfig(
         sequences:  wireSequences,
         devices:    wireDevices,
         functions:  wireFunctions,
+        hardware,
         dataBlocks: [], // Reserved for future use — no current write path; dataBlock counter is tracked but never incremented.
         metadata: {
             idCounters,
@@ -212,7 +211,7 @@ export function parseWireConfig(config: WireConfig): ParsedWireConfig {
         return {
             id:      wireSequence.id,
             name:    metadata?.name,
-            delayMs: metadata?.delayMs ?? 200,
+            delayMs: wireSequence.delayMs,
             steps,
         };
     });

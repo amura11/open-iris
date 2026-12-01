@@ -1,13 +1,13 @@
 #pragma once
 
-/**
- * Initialize LVGL and the ILI9341 SPI display.
- * Must be called before any LVGL draw calls.
- */
-void display_init(void);
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
 
-/**
- * Drive the LVGL tick/task handler.
- * Call periodically (every ~5 ms) from the main loop or a dedicated task.
- */
-void display_tick(void);
+// Brings up the ILI9341 panel and LVGL. LVGL runs in its own task (via
+// esp_lvgl_port); every other task must hold the display lock while touching
+// LVGL objects. Requires the shared SPI bus (board_spi_bus_init).
+esp_err_t display_init(void);
+
+bool display_lock(uint32_t timeout_ms);
+void display_unlock(void);

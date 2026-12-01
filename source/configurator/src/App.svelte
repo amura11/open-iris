@@ -1,11 +1,12 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { CpuIcon, UploadIcon, DownloadIcon, PlusCircleIcon, PencilIcon, Trash2Icon, OctagonAlertIcon, TriangleAlertIcon, XIcon } from '@lucide/svelte';
+    import { CpuIcon, UploadIcon, DownloadIcon, UsbIcon, CircleCheckIcon, PlusCircleIcon, PencilIcon, Trash2Icon, OctagonAlertIcon, TriangleAlertIcon, XIcon } from '@lucide/svelte';
     import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
     import type { State } from '@model/configurator-types.ts';
     import { configuratorStore } from '@stores/configurator-store.svelte.ts';
     import { uiStore } from '@stores/ui-store.svelte.ts';
     import { downloadFile, pickFile } from '@utils/file-utils.ts';
+    import { RemoteLinkService } from '@services/remote-link-service.ts';
     import RemotePreview from '@components/preview/RemotePreview.svelte';
     import InspectorPanel from '@components/inspector/InspectorPanel.svelte';
     import StateEditDialog from '@components/dialogs/StateEditDialog.svelte';
@@ -60,6 +61,25 @@
 
     async function handleExport() {
         downloadFile(await configuratorStore.serializeConfig(), 'remote.bin');
+    }
+
+    const remoteLinkService = new RemoteLinkService();
+
+    async function handleSendToRemote() {
+        uiStore.setRemoteTransfer('busy', 'Choose the remote\'s serial port…');
+
+        try {
+            const bytes = await configuratorStore.serializeConfig();
+            const sent  = await remoteLinkService.send(bytes, message => uiStore.setRemoteTransfer('busy', message));
+
+            if (sent) {
+                uiStore.setRemoteTransfer('done', 'Sent. The remote is restarting with the new configuration.');
+            } else {
+                uiStore.setRemoteTransfer('idle');
+            }
+        } catch (error) {
+            uiStore.setRemoteTransfer('error', error instanceof Error ? error.message : String(error));
+        }
     }
 
     async function handleImport() {
@@ -137,9 +157,18 @@
                 <UploadIcon class="size-4" />
                 Import
             </button>
-            <button class="btn btn-sm preset-filled-primary-500" title="Export remote.bin" onclick={handleExport} disabled={!configuratorStore.layout}>
+            <button class="btn btn-sm hover:preset-tonal" title="Export remote.bin" onclick={handleExport} disabled={!configuratorStore.layout}>
                 <DownloadIcon class="size-4" />
                 Export
+            </button>
+            <button
+                class="btn btn-sm preset-filled-primary-500"
+                title={remoteLinkService.isSupported() ? 'Send the configuration to a remote connected over USB' : 'Sending over USB needs a browser with Web Serial (Chrome or Edge)'}
+                onclick={handleSendToRemote}
+                disabled={!configuratorStore.layout || !remoteLinkService.isSupported() || uiStore.remoteTransfer.phase === 'busy'}
+            >
+                <UsbIcon class="size-4" />
+                Send to remote
             </button>
         </div>
     </header>
@@ -169,7 +198,23 @@
                 onmousedown={startResize}
             ></div>
             <InspectorPanel />
-            {#if uiStore.importError}
+            {#if uiStore.remoteTransfer.phase !== 'idle'}
+                <div class="import-toast" role="status">
+                    {#if uiStore.remoteTransfer.phase === 'busy'}
+                        <div class="size-4 animate-spin rounded-full border-2 border-primary-500 border-t-transparent shrink-0"></div>
+                    {:else if uiStore.remoteTransfer.phase === 'done'}
+                        <CircleCheckIcon class="size-4 text-success-500 shrink-0" />
+                    {:else}
+                        <TriangleAlertIcon class="size-4 text-warning-500 shrink-0" />
+                    {/if}
+                    <span class="text-sm">{uiStore.remoteTransfer.message}</span>
+                    {#if uiStore.remoteTransfer.phase !== 'busy'}
+                        <button class="btn-icon hover:preset-tonal size-5 shrink-0" onclick={() => uiStore.setRemoteTransfer('idle')} aria-label="Dismiss">
+                            <XIcon class="size-3" />
+                        </button>
+                    {/if}
+                </div>
+            {:else if uiStore.importError}
                 <div class="import-toast">
                     <TriangleAlertIcon class="size-4 text-warning-500 shrink-0" />
                     <span class="text-sm">{uiStore.importError}</span>

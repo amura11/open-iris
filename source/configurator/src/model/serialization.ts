@@ -4,7 +4,7 @@ import { ButtonCode } from '@model/button-codes.ts';
 // ── Format identity ───────────────────────────────────────────────────────────
 
 export const MAGIC   = [0x49, 0x52, 0x49, 0x53] as const; // "IRIS"
-export const VERSION = 0x05;
+export const VERSION = 0x06;
 
 // ── Section type tags ─────────────────────────────────────────────────────────
 
@@ -13,6 +13,7 @@ export const TYPE_SEQS        = 0x02;
 export const TYPE_DEVICES     = 0x03;   // replaces TYPE_IR_CODES
 export const TYPE_FUNCTIONS   = 0x04;
 export const TYPE_DATA_BLOCKS = 0x05;
+export const TYPE_HARDWARE    = 0x06;
 export const TYPE_METADATA    = 0xFF;
 
 // ── Layout sizes ──────────────────────────────────────────────────────────────
@@ -26,6 +27,19 @@ export const INDEX_ENTRY_SIZE    = 8;  // id(2) + data_offset(4) + data_length(2
 export const IRIS_NO_ID       = 0xFFFF;
 export const ICON_ID_NONE     = 0xFFFF;
 export const METADATA_VERSION = 2;
+
+// ── Hardware section ──────────────────────────────────────────────────────────
+
+export const HARDWARE_FORMAT_VERSION    = 0x01;
+export const HARDWARE_FLAG_ACTIVE_HIGH  = 0x01;
+export const HARDWARE_MAX_MUX_COUNT     = 3;
+export const HARDWARE_MUX_CHANNEL_COUNT = 8;   // 74HC151
+
+// Input addresses: 0x00–0x17 are mux inputs (mux_index << 3 | channel);
+// the encoder occupies fixed addresses after the last possible mux input.
+export const INPUT_ADDRESS_ENCODER_PUSH = 0x18;
+export const INPUT_ADDRESS_ENCODER_CW   = 0x19;
+export const INPUT_ADDRESS_ENCODER_CCW  = 0x1A;
 
 // ── System device / function IDs ──────────────────────────────────────────────
 
@@ -124,6 +138,11 @@ export const BUTTON_CODE_BYTE: Record<ButtonCode, number> = {
     [ButtonCode.PROG_4]:      0x12,
     [ButtonCode.PROG_5]:      0x13,
     [ButtonCode.PROG_6]:      0x14,
+    [ButtonCode.MENU_UP]:     0x80,
+    [ButtonCode.MENU_DOWN]:   0x81,
+    [ButtonCode.MENU_SELECT]: 0x82,
+    [ButtonCode.MENU_BACK]:   0x83,
+    [ButtonCode.MENU_HOME]:   0x84,
 };
 
 export const BYTE_TO_BUTTON_CODE: Record<number, ButtonCode> = {
@@ -148,4 +167,9 @@ export const BYTE_TO_BUTTON_CODE: Record<number, ButtonCode> = {
     0x12: ButtonCode.PROG_4,
     0x13: ButtonCode.PROG_5,
     0x14: ButtonCode.PROG_6,
+    0x80: ButtonCode.MENU_UP,
+    0x81: ButtonCode.MENU_DOWN,
+    0x82: ButtonCode.MENU_SELECT,
+    0x83: ButtonCode.MENU_BACK,
+    0x84: ButtonCode.MENU_HOME,
 };

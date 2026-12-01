@@ -12,6 +12,11 @@ interface DeleteDialogState {
     pendingName: string;
 }
 
+export interface RemoteTransferStatus {
+    phase:   'idle' | 'busy' | 'done' | 'error';
+    message: string;
+}
+
 interface PanelState {
     width: number;
 }
@@ -32,6 +37,7 @@ class UIStore {
     selection        = $state<Selection>(null);
     panel            = $state<PanelState>({ width: Math.min(600, Math.round((typeof window !== 'undefined' ? window.innerWidth : 320) / 3)) });
     importError      = $state<string | null>(null);
+    remoteTransfer   = $state<RemoteTransferStatus>({ phase: 'idle', message: '' });
     stateEditDialog  = $state<StateEditDialogState>({ open: false, mode: 'edit', initialState: BLANK_STATE });
     deleteDialog     = $state<DeleteDialogState>({ open: false, pendingName: '' });
     deviceDialogOpen = $state<boolean>(false);
@@ -74,6 +80,10 @@ class UIStore {
 
     setImportError(message: string | null): void {
         this.importError = message;
+    }
+
+    setRemoteTransfer(phase: RemoteTransferStatus['phase'], message = ''): void {
+        this.remoteTransfer = { phase, message };
     }
 }
 

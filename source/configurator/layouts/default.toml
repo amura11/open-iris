@@ -221,3 +221,118 @@ friendlyName = "Programmable 5"
 svgElementId = "btn-prog-6"
 buttonCode   = "PROG_6"
 friendlyName = "Programmable 6"
+
+# ── Hardware wiring ─────────────────────────────────────────────────────────
+# Maps physical inputs to logical buttons. Buttons are read through up to three
+# 74HC151 8-channel muxes (shared select lines, one output pin per mux) plus an
+# optional rotary encoder. Input specs are "mux<index>.<channel>" (index 0–2,
+# channel 0–7) or "encoder.push" / "encoder.cw" / "encoder.ccw".
+# MENU_* buttons drive the on-device screen and cannot be assigned actions.
+
+[hardware]
+muxCount   = 3
+activeHigh = false
+
+[[hardware.inputs]]
+input  = "mux0.0"
+button = "POWER"
+
+[[hardware.inputs]]
+input  = "mux0.1"
+button = "SOURCE"
+
+[[hardware.inputs]]
+input  = "mux0.2"
+button = "DPAD_UP"
+
+[[hardware.inputs]]
+input  = "mux0.3"
+button = "DPAD_DOWN"
+
+[[hardware.inputs]]
+input  = "mux0.4"
+button = "DPAD_LEFT"
+
+[[hardware.inputs]]
+input  = "mux0.5"
+button = "DPAD_RIGHT"
+
+[[hardware.inputs]]
+input  = "mux0.6"
+button = "DPAD_CENTER"
+
+[[hardware.inputs]]
+input  = "mux0.7"
+button = "BACK"
+
+[[hardware.inputs]]
+input  = "mux1.0"
+button = "HOME"
+
+[[hardware.inputs]]
+input  = "mux1.1"
+button = "PLAY_PAUSE"
+
+[[hardware.inputs]]
+input  = "mux1.2"
+button = "MUTE"
+
+[[hardware.inputs]]
+input  = "mux1.3"
+button = "VOL_UP"
+
+[[hardware.inputs]]
+input  = "mux1.4"
+button = "VOL_DOWN"
+
+[[hardware.inputs]]
+input  = "mux1.5"
+button = "PAGE_UP"
+
+[[hardware.inputs]]
+input  = "mux1.6"
+button = "PAGE_DOWN"
+
+[[hardware.inputs]]
+input  = "mux1.7"
+button = "PROG_1"
+
+[[hardware.inputs]]
+input  = "mux2.0"
+button = "PROG_2"
+
+[[hardware.inputs]]
+input  = "mux2.1"
+button = "PROG_3"
+
+[[hardware.inputs]]
+input  = "mux2.2"
+button = "PROG_4"
+
+[[hardware.inputs]]
+input  = "mux2.3"
+button = "PROG_5"
+
+[[hardware.inputs]]
+input  = "mux2.4"
+button = "PROG_6"
+
+[[hardware.inputs]]
+input  = "mux2.5"
+button = "MENU_BACK"
+
+[[hardware.inputs]]
+input  = "mux2.6"
+button = "MENU_HOME"
+
+[[hardware.inputs]]
+input  = "encoder.cw"
+button = "MENU_DOWN"
+
+[[hardware.inputs]]
+input  = "encoder.ccw"
+button = "MENU_UP"
+
+[[hardware.inputs]]
+input  = "encoder.push"
+button = "MENU_SELECT"

@@ -1,0 +1,98 @@
+menu "OpenIRis board"
+
+    comment "Defaults target an ESP32-WROOM-32 DevKitC. GPIO 16/17 are not available on WROVER modules."
+
+    menu "SPI bus (display + SD card)"
+        config IRIS_SPI_SCLK_GPIO
+            int "SCLK GPIO"
+            default 18
+        config IRIS_SPI_MOSI_GPIO
+            int "MOSI GPIO"
+            default 23
+        config IRIS_SPI_MISO_GPIO
+            int "MISO GPIO (SD card only)"
+            default 19
+    endmenu
+
+    menu "Display (ILI9341)"
+        config IRIS_LCD_CS_GPIO
+            int "CS GPIO"
+            default 5
+        config IRIS_LCD_DC_GPIO
+            int "DC GPIO"
+            default 21
+        config IRIS_LCD_RESET_GPIO
+            int "RESET GPIO (-1 if tied to EN)"
+            default 22
+        config IRIS_LCD_BACKLIGHT_GPIO
+            int "Backlight GPIO (-1 if always on)"
+            default 4
+        config IRIS_LCD_HORIZONTAL_RESOLUTION
+            int "Horizontal resolution"
+            default 240
+        config IRIS_LCD_VERTICAL_RESOLUTION
+            int "Vertical resolution"
+            default 320
+        config IRIS_LCD_PIXEL_CLOCK_MHZ
+            int "SPI pixel clock (MHz)"
+            default 40
+        config IRIS_LCD_MIRROR_X
+            bool "Mirror X"
+            default y
+        config IRIS_LCD_MIRROR_Y
+            bool "Mirror Y"
+            default n
+        config IRIS_LCD_INVERT_COLORS
+            bool "Invert colours (some ILI9341 clones need this)"
+            default n
+        config IRIS_LCD_BGR_ORDER
+            bool "BGR subpixel order"
+            default y
+    endmenu
+
+    config IRIS_SD_CS_GPIO
+        int "SD card CS GPIO (-1 to disable SD)"
+        default 13
+
+    menu "Button muxes (74HC151)"
+        comment "Select lines are shared by all muxes; each mux has its own output (Y) pin."
+        config IRIS_MUX_SELECT_0_GPIO
+            int "Select S0 (A) GPIO"
+            default 25
+        config IRIS_MUX_SELECT_1_GPIO
+            int "Select S1 (B) GPIO"
+            default 26
+        config IRIS_MUX_SELECT_2_GPIO
+            int "Select S2 (C) GPIO"
+            default 27
+        config IRIS_MUX_0_OUTPUT_GPIO
+            int "Mux 0 output (Y) GPIO"
+            default 34
+        config IRIS_MUX_1_OUTPUT_GPIO
+            int "Mux 1 output (Y) GPIO"
+            default 35
+        config IRIS_MUX_2_OUTPUT_GPIO
+            int "Mux 2 output (Y) GPIO"
+            default 36
+    endmenu
+
+    menu "Rotary encoder"
+        config IRIS_ENCODER_A_GPIO
+            int "A (CLK) GPIO"
+            default 32
+        config IRIS_ENCODER_B_GPIO
+            int "B (DT) GPIO"
+            default 33
+        config IRIS_ENCODER_PUSH_GPIO
+            int "Push switch GPIO"
+            default 14
+        config IRIS_ENCODER_STEPS_PER_DETENT
+            int "Quadrature steps per detent"
+            default 4
+    endmenu
+
+    config IRIS_IR_LED_GPIO
+        int "IR LED driver GPIO"
+        default 17
+
+endmenu

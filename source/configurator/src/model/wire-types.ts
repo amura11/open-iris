@@ -23,6 +23,7 @@ export interface WireAction {
 
 export interface WireSequence {
     id:      SequenceId;
+    delayMs: number;       // pause between consecutive actions
     actions: WireAction[];
 }
 
@@ -83,12 +84,24 @@ export interface WireDataBlock {
     data: Uint8Array;
 }
 
+// ── Wire hardware ─────────────────────────────────────────────────────────────
+
+export interface WireHardwareInput {
+    inputAddress: number;       // mux_index << 3 | channel, or an encoder address
+    buttonCode:   ButtonCode;
+}
+
+export interface WireHardware {
+    muxCount:   number;
+    activeHigh: boolean;
+    inputs:     WireHardwareInput[];
+}
+
 // ── Wire metadata ─────────────────────────────────────────────────────────────
 
 export interface WireSequenceMetadata {
     sequenceId: SequenceId;
     name?:      string;
-    delayMs?:   number;
 }
 
 export interface WireDeviceMetadata {
@@ -129,5 +142,6 @@ export interface WireConfig {
     devices:     WireDevice[];
     functions:   WireDeviceFunction[];
     dataBlocks:  WireDataBlock[];
+    hardware:    WireHardware | null;
     metadata:    WireMetadata;
 }
